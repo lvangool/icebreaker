@@ -33,6 +33,8 @@ export class Input {
   private readonly pointers = new Map<number, { x: number; y: number }>()
   private press: { since: number; by: number | 'key'; x: number; z: number; off: boolean } | null = null
   private cursor = { x: -PITCH / 2, z: PITCH * 1.5 }
+  /** where a mouse lies, on the screen. null when it is somewhere else, or when the arrow keys took over */
+  private resting: { clientX: number; clientY: number } | null = null
 
   constructor(surface: HTMLElement, camera: PerspectiveCamera, events: InputEvents) {
     this.surface = surface
@@ -42,13 +44,21 @@ export class Input {
     surface.addEventListener('pointermove', this.move)
     surface.addEventListener('pointerup', this.up)
     surface.addEventListener('pointercancel', this.cancel)
-    surface.addEventListener('pointerleave', () => !this.press && events.aim(null))
+    surface.addEventListener('pointerleave', () => {
+      this.resting = null
+      if (!this.press) events.aim(null)
+    })
     surface.addEventListener('wheel', this.wheel, { passive: false })
     surface.addEventListener('contextmenu', (event) => event.preventDefault())
     surface.addEventListener('dblclick', (event) => !this.onIce(event, EDGE) && events.recentre())
     window.addEventListener('keydown', this.keyDown)
     window.addEventListener('keyup', this.keyUp)
     window.addEventListener('blur', () => (this.press = null))
+  }
+
+  /** the camera moves by itself, and then a mouse that lies still points at another spot. a raised mallet stays put */
+  follow(): void {
+    if (this.resting && !this.press) this.events.aim(this.onIce(this.resting, EDGE))
   }
 
   /** how far the mallet is raised, 0 to 1 */
@@ -75,6 +85,7 @@ export class Input {
   private readonly move = (event: PointerEvent): void => {
     const before = this.pointers.get(event.pointerId)
     if (!before) {
+      this.rest(event)
       this.events.aim(this.onIce(event, EDGE))
       return
     }
@@ -89,17 +100,25 @@ export class Input {
       this.press.off = !at
       if (at) Object.assign(this.press, at)
       this.events.aim(at)
-    } else this.events.orbit(dx, dy)
+    } else {
+      this.resting = null
+      this.events.orbit(dx, dy)
+    }
     before.x = event.clientX
     before.y = event.clientY
   }
 
   private readonly up = (event: PointerEvent): void => {
     this.pointers.delete(event.pointerId)
+    this.rest(event)
     if (this.press?.by !== event.pointerId) return
     this.release()
     // a finger that is gone points at nothing
     if (event.pointerType === 'touch') this.events.aim(null)
+  }
+
+  private rest({ pointerType, clientX, clientY }: PointerEvent): void {
+    this.resting = pointerType === 'touch' ? null : { clientX, clientY }
   }
 
   private readonly cancel = (event: PointerEvent): void => {
@@ -124,6 +143,7 @@ export class Input {
     if (typing(event) || event.metaKey || event.ctrlKey || event.altKey) return
     const steps: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
     const step = steps[event.key]
+    if (step || event.key === ' ') this.resting = null
     if (step) {
       event.preventDefault()
       this.moveCursor(...step)

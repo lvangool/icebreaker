@@ -261,10 +261,11 @@ function frame(now: number): void {
   last = now
   if (elapsed <= 0) return
   const dt = Math.min(elapsed / 1000, 0.1)
+  // the camera first: the mallet goes to where the pointer is in the picture that is about to be drawn
+  rig.update(dt, theatre.birdPlace)
   match?.update(dt)
   time += theatre.update(dt, match?.acting ?? match?.state?.turn ?? null)
-  for (const hand of theatre.hands) hand.update(theatre.playback?.now ?? now, dt)
-  rig.update(dt, theatre.birdPlace)
+  for (const hand of theatre.hands) hand.update(theatre.playback?.now ?? now, dt, stage.camera.position)
   const head = theatre.birdHead.project(stage.camera)
   ui.placeBubble(((head.x + 1) / 2) * innerWidth, ((1 - head.y) / 2) * innerHeight)
   stage.render(time)

@@ -56,7 +56,11 @@ export class Match {
     this.replay = null
     this.input.mayStrike = false
     this.theatre.playback = null
-    for (const hand of this.theatre.hands) hand.aim = null
+    for (const hand of this.theatre.hands) {
+      hand.aim = null
+      hand.held = false
+      hand.shown = true
+    }
   }
 
   send(message: ClientMessage, seat?: Seat): void {
@@ -76,8 +80,9 @@ export class Match {
 
   strike(at: { x: number; z: number }, power: number): void {
     const seat = this.acting
-    if (seat === null || this.target(at) < 0) return
-    this.theatre.hands[seat].hold(power, this.playback.now)
+    const block = this.target(at)
+    if (seat === null || block < 0) return
+    this.theatre.hands[seat].letGo(keepOn(block, at.x, at.z), power, this.playback.now)
     this.link.send({ type: 'strike', x: at.x, z: at.z, power })
   }
 
@@ -106,7 +111,10 @@ export class Match {
     this.input.mayStrike = false
     const { swing, now } = film
     for (const hand of this.theatre.hands) {
-      hand.aim = hand.seat === swing.seat && now < swing.at ? { x: swing.x, z: swing.z, raise: swing.power } : null
+      hand.held = false
+      // on its way home a mallet would pass right in front of the camera. so one stays up there, and the other is gone
+      hand.shown = hand.seat === swing.seat
+      hand.aim = { x: swing.x, z: swing.z, raise: now < swing.at ? swing.power : 0.85 }
     }
     this.theatre.marker.update(dt, false)
     if (film.over) this.skipReplay()
@@ -121,7 +129,10 @@ export class Match {
     this.playback.advance(dt * 1000, (event) => this.happen(event), (state) => this.show(state))
     const acting = this.acting
     this.input.mayStrike = acting !== null
+    this.input.follow()
     for (const hand of this.theatre.hands) {
+      hand.held = hand.seat === acting
+      hand.shown = true
       if (hand.seat === acting) hand.aim = this.ownAim(hand.seat)
       else hand.aim = this.state?.phase === 'playing' && hand.seat === this.state.turn ? this.remoteAim ?? ready(hand.seat) : null
     }

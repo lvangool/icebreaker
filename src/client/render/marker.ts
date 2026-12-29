@@ -2,6 +2,9 @@ import { Color, Mesh, PlaneGeometry, type Quaternion, ShaderMaterial, Vector2, t
 import { BLOCK_HEIGHT, PITCH } from '../../shared/layout.ts'
 import { LAYER } from './pipeline.ts'
 
+/** mm from the spot to the ring around it */
+const RING = 5.4
+
 /** shows how hard a hit will be, while the mallet is being raised: a ring that fills up where it will land */
 export class Marker {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>
@@ -19,11 +22,16 @@ export class Marker {
           float r = length(d);
           float blur = fwidth(r) + 0.12;
           float turn = fract(atan(d.x, -d.y) / 6.2831853 + 1.0);
-          float ring = 1.0 - smoothstep(0.42, 0.42 + blur, abs(r - 5.4));
+          float ring = 1.0 - smoothstep(0.42, 0.42 + blur, abs(r - ${RING.toFixed(1)}));
           float filled = step(turn, power) * step(0.001, power);
           float dot_ = 1.0 - smoothstep(0.7, 0.7 + blur, r);
           float a = max(ring * mix(0.22, 1.0, filled), dot_ * 0.8);
-          gl_FragColor = vec4(mix(color, vec3(1.6), filled * ring * 0.55), a * shown);
+          // a dark edge, or it is lost on white plastic
+          float edge = 0.42 * max(1.0 - smoothstep(0.5, 2.0, abs(r - ${RING.toFixed(1)})), 1.0 - smoothstep(0.8, 2.2, r));
+          vec3 bright = mix(color, vec3(1.6), filled * ring * 0.55);
+          float cover = max(a, edge);
+          // most of this square is empty, and there it must not divide by nothing
+          gl_FragColor = vec4(bright * a / max(cover, 0.001), cover * shown);
         }`,
       transparent: true, depthWrite: false,
     }))

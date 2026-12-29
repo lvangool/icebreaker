@@ -45,6 +45,10 @@ for the player whose hit caused it.
   Rapier lets it tumble, pile up or float.
 - **The penguin** (`render/penguin.ts`): springs on a skeleton of twelve bones. What it stands on moves
   it, the mallets draw its eye, and between turns it has habits of its own.
+- **The mallets** (`play/hand.ts`): the one in your own hand stays right under the pointer, without a spring in
+  between, because anything that trails makes aiming hard. It hangs low and a little towards the camera: seen
+  at an angle, a mallet straight above its spot seems to hang over the block behind. `Input.follow` keeps a
+  mouse that lies still on the same place of the screen while the camera moves.
 - **The replay** (`play/replay.ts`): `Playback` keeps the snapshots and events since the last swing. Once the
   penguin is down, `Theatre.rewind` puts the ice, the chips in it and the fallen pieces back to how they were
   before that swing, and the same events run again in slow motion. The live game waits meanwhile. Anybody who

@@ -130,6 +130,8 @@ export class CameraRig {
     at.y -= this.lift.step(dt) * d
     this.camera.position.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)).multiplyScalar(d).add(at)
     this.camera.lookAt(at)
+    // whoever aims in this frame looks through the new place already, not the one of the last picture
+    this.camera.updateMatrixWorld()
   }
 
   private lookAt(x: number, y: number, z: number): void {

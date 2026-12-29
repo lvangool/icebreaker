@@ -6,8 +6,8 @@ import { merge, softBox } from './geometry.ts'
 // a light plastic mallet: a long thin handle and a head with a round flat face at each end. nobody holds
 // it. it hangs in the air, drifts a little, and swings about the end of its handle.
 
-const HEAD = 72
-const HANDLE = 176
+export const HEAD = 72
+export const HANDLE = 176
 /** the penguin needs this much room, so handles swing round it instead of through it */
 const PENGUIN_ROOM = 44
 
