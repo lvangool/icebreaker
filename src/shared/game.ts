@@ -1,4 +1,4 @@
-import { dealCards, milder, type Night } from './after-dark.ts'
+import { dealCards } from './dive-bar.ts'
 import { blockAt, BLOCKS, LARGE, PITCH } from './layout.ts'
 import { clamp } from './maths.ts'
 import { DEFAULT_NAMES, other, type GameEvent, type GameState, type Seat } from './protocol.ts'
@@ -29,8 +29,7 @@ export class Game {
     names: [...DEFAULT_NAMES],
     connected: [false, false],
     ready: [false, false],
-    agreed: ['off', 'off'],
-    night: 'off',
+    inBar: [false, false],
     cards: [],
   }
 
@@ -72,19 +71,21 @@ export class Game {
     this.deal()
   }
 
-  /** what a player wants to see. nobody ever gets more than both agreed to */
-  agree(seats: Seat[], level: Night): void {
-    const { state } = this
-    for (const seat of seats) state.agreed[seat] = level
-    const night = milder(...state.agreed)
-    if (night === state.night) return
-    state.night = night
-    this.deal()
+  /** a player walks into the dive bar, or out of it */
+  visitBar(seats: Seat[], inside: boolean): void {
+    const had = this.bothInBar
+    for (const seat of seats) this.state.inBar[seat] = inside
+    if (this.bothInBar !== had) this.deal()
+  }
+
+  /** nobody is dealt a card who did not pick the place for it */
+  private get bothInBar(): boolean {
+    return this.state.inBar.every(Boolean)
   }
 
   private deal(): void {
     const { state } = this
-    state.cards = state.phase === 'waiting' ? [] : dealCards(state.night, this.nextSeed(), this.sheet.present)
+    state.cards = state.phase === 'waiting' || !this.bothInBar ? [] : dealCards(this.nextSeed(), this.sheet.present)
   }
 
   /** the block is out of the ice, and its card with it. only the first of a turn counts: a collapse should not take all night */

@@ -1,6 +1,6 @@
 import { Color, Quaternion, Vector3 } from 'three'
 import { BLOCK_HEIGHT, blockAt, BLOCKS, BODY_COUNT, FRAME_HEIGHT, HALF_OPENING, LARGE, SHEET_Y, SMALL_COUNT } from '../../shared/layout.ts'
-import type { DealtCard, Night } from '../../shared/after-dark.ts'
+import type { DealtCard } from '../../shared/dive-bar.ts'
 import { type GameEvent, other, type Seat } from '../../shared/protocol.ts'
 import { BIRD, Debris, type Ground, type Impact } from '../debris.ts'
 import { ripple } from '../render/arctic.ts'
@@ -100,8 +100,9 @@ export class Theatre {
     return this.stage.look.blocks === 'ice'
   }
 
-  async setLook(id: LookId): Promise<void> {
-    await this.stage.show(id)
+  /** false when another look was picked before this one was ready */
+  async setLook(id: LookId): Promise<boolean> {
+    if (!(await this.stage.show(id))) return false
     this.sound.setLook(id)
     const arctic = id === 'arctic'
     this.snowfall.visible = arctic
@@ -111,6 +112,7 @@ export class Theatre {
     if (!this.icy) this.splinters.clear()
     this.moveGround(this.ground)
     this.fit()
+    return true
   }
 
   /** after a change of size or quality */
@@ -179,11 +181,11 @@ export class Theatre {
     })
   }
 
-  /** the 18+ part of a game: how the penguin talks, and which blocks hold a card */
-  showNight(night: Night, cards: DealtCard[]): void {
-    this.patter.setNight(night)
+  /** what comes with the dive bar: the penguin talks, and some blocks hold a card */
+  visitBar(inside: boolean, cards: DealtCard[]): void {
+    this.patter.visitBar(inside)
     // an unsigned number, because the last block uses the highest of the 32 bits
-    world.cards.value = night === 'off' ? 0 : cards.reduce((bits, { block }) => bits | (1 << block), 0) >>> 0
+    world.cards.value = inside ? cards.reduce((bits, { block }) => bits | (1 << block), 0) >>> 0 : 0
   }
 
   isStanding(block: number): boolean {

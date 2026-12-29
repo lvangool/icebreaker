@@ -36,7 +36,8 @@ docs/                ARCHITECTURE.md, CREDITS.md, research/ (the real game: rule
   share, wake lock or `crypto.randomUUID` without a fallback.
 - **Everything the browser loads is self-hosted.** The CSP in `src/server/files.ts` enforces it.
 - **Own models and sounds only.** Textures are CC0; list every borrowed file in `docs/CREDITS.md`.
-- **The 18+ part is words only**, off by default, and never shown on a screen that has not passed the age check.
+- **The dive bar is words only**: a swearing penguin and cards. They belong to that look and never show in another
+  one. There is no age check and no separate mode: the owner dropped both.
 - **Realistic, not cartoony.** Check any change to a shader in all four looks and on low quality.
 
 ## Commands
@@ -49,7 +50,7 @@ npm run build        dist/client and dist/server/main.js
 npm start            serve the build at :8080
 ```
 
-`?look=ice|plastic|arctic|bar` picks a look (`bar` only after the age check), and `?quality=high|medium|low` holds the picture quality.
+`?look=ice|plastic|arctic|bar` picks a look, and `?quality=high|medium|low` holds the picture quality.
 
 ## Deploy
 

@@ -51,15 +51,15 @@ for the player whose hit caused it.
   missed part of the hit, or asked their device for less movement, goes straight to the result.
 - **Sound** (`sound.ts`): made on the spot, no recordings. Worn ice sounds duller than fresh ice.
 
-Each player picks their own look, since the look changes nothing in the game.
+Each player picks their own look. Only the dive bar changes anything in the game: it brings cards.
 
-## The 18+ part
+## The dive bar
 
-- **Consent** comes in two steps. A screen shows nothing of it until somebody there says that everyone is 18
-  or older (`play/pass.ts`, kept for that browser tab only). A game only turns it on when both players ask for
-  it, at the milder of their two levels, and either of them can end it (`Game.agree`). Somebody who watches
-  has to pass the age check as well.
-- **Cards** (`src/shared/after-dark.ts`): the game deals them to small blocks and plays at most one per turn.
+The fourth look is more than a look: the penguin swears, and there are cards in the ice.
+
+- **Who gets it**: whoever picks that look, and nobody else. The penguin swears on every screen that is in the
+  bar, but the game only deals cards while both players are there (`Game.visitBar`).
+- **Cards** (`src/shared/dive-bar.ts`): the game deals them to small blocks and plays at most one per turn.
   The ice shader draws them inside the block, so the ice bends and clouds them.
 - **The penguin's lines** (`play/patter.ts`) are chosen by each page for itself, so two screens show different
   ones.

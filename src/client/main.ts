@@ -1,11 +1,10 @@
 import './style.css'
-import { CARDS, type Night } from '../shared/after-dark.ts'
+import { CARDS } from '../shared/dive-bar.ts'
 import { type GameState, other, ROOM_CODE, type Seat } from '../shared/protocol.ts'
 import { CameraRig } from './play/camera.ts'
 import { Input } from './play/input.ts'
 import { recall, remember } from './play/link.ts'
 import { Match } from './play/match.ts'
-import { Pass, tabStorage } from './play/pass.ts'
 import { Theatre } from './play/theatre.ts'
 import { LOOKS, type LookId } from './render/looks.ts'
 import { firstGuess, QUALITIES, type Quality, QualityKeeper } from './render/quality.ts'
@@ -26,7 +25,6 @@ const sound = new Sound()
 /** ?quality=high holds the picture there, for screenshots and for comparing */
 const fixedQuality = QUALITIES[new URLSearchParams(location.search).get('quality') as Quality['name']]?.name
 const keeper = new QualityKeeper(fixedQuality ?? firstGuess())
-const pass = new Pass(tabStorage())
 let match: Match | null = null
 let look: LookId = savedLook()
 let curtain = 0
@@ -48,7 +46,6 @@ const ui = new Ui({
     for (const [seat, name] of names) match?.send({ type: 'name', name }, seat)
     if (match && !match.shared) remember(NAME_KEY, names[0]![1])
   },
-  night: askAge,
 })
 const muted = recall(MUTE_KEY) === 'yes'
 ui.setMuted(muted)
@@ -96,7 +93,7 @@ function play(where: 'shared' | { room: string | null }): void {
       history.replaceState(null, '', `/${room}`)
       const name = recall(NAME_KEY)
       if (name && seat !== null) match?.send({ type: 'name', name })
-      askForNight(true)
+      tellBar()
       if (seat === null) ui.notice('Both seats are taken, so you are watching')
     },
     refused: (reason) => reason === 'no-room'
@@ -109,61 +106,49 @@ function play(where: 'shared' | { room: string | null }): void {
     },
     card: (seat, index) => {
       const card = CARDS[index]
-      if (!card || !pass.adult) return
+      if (!card) return
       clearTimeout(cardTimer)
-      cardTimer = window.setTimeout(() => ui.whenClear(() => ui.showCard(card, seat)), CARD_MS)
+      // it may have to wait for another box to close, and the bar may be gone by then
+      cardTimer = window.setTimeout(() => ui.whenClear(() => {
+        if (inBar()) ui.showCard(card, seat)
+      }), CARD_MS)
     },
   })
-  if (shared) askForNight(false)
+  if (shared) tellBar()
 }
 
-/** tell the game what this screen wants. `always` also says no, in case the seat still remembers a yes */
-function askForNight(always: boolean): void {
-  if (always || pass.wanted !== 'off') match?.send({ type: 'night', level: pass.wanted })
+/** what is on the screen counts, not what was picked: that may still be loading */
+function inBar(): boolean {
+  return theatre.stage.look.id === 'bar'
 }
 
-/** the 18+ button: first the question, and only then the choice */
-function askAge(): void {
-  if (pass.adult) {
-    chooseNight()
-    return
+/** the bar is a look, and it also comes with a swearing penguin and cards. the game deals those */
+function tellBar(): void {
+  match?.send({ type: 'bar', inside: inBar() })
+}
+
+/** the seat of the player on the other device, or null when there is no such player */
+function rivalSeat(): Seat | null {
+  return !match || match.shared || match.seat === null ? null : other(match.seat)
+}
+
+/** the bar only opens once a game is going, so nobody is sworn at while they wait for the other player */
+function showBar(state: GameState | null): void {
+  const inside = inBar() && state !== null && state.phase !== 'waiting'
+  if (!inside) {
+    clearTimeout(cardTimer)
+    ui.dropCard()
+    ui.hush()
   }
-  ui.showAgeCheck(() => {
-    pass.confirm()
-    showNight(match?.state ?? null)
-    chooseNight()
-  })
-}
-
-/** what the player on the other device agreed to, or null when there is no such player */
-function rivalWants(state: GameState | null): Night | null {
-  if (!match || !state || match.shared || match.seat === null) return null
-  return state.agreed[other(match.seat)]
-}
-
-function chooseNight(): void {
-  ui.showNight(pass.wanted, (night) => {
-    pass.want(night)
-    askForNight(true)
-    showNight(match?.state ?? null)
-    if (!match) ui.notice(night === 'off' ? 'The penguin will behave' : 'It starts with your next game')
-    else if (night !== 'off' && rivalWants(match.state) === 'off') ui.notice('It starts when the other player says yes too')
-  })
-}
-
-/** nothing of it shows on a screen where nobody said they were old enough, not even to somebody watching */
-function showNight(state: GameState | null): void {
-  const night: Night = pass.shows(state?.night ?? 'off')
-  ui.setNight(pass.adult, night, pass.wanted)
-  theatre.showNight(night, state?.cards ?? [])
+  theatre.visitBar(inside, state?.cards ?? [])
 }
 
 function showState(state: GameState, before: GameState | null): void {
   if (!match) return
   ui.showState(state)
-  showNight(state)
-  const asked = (rivalWants(state) ?? 'off') !== 'off' && (rivalWants(before) ?? 'off') === 'off'
-  if (asked && pass.wanted === 'off') ui.notice(`${state.names[other(match.seat!)]} wants to play the 18+ version. Press 18+ to join in`)
+  showBar(state)
+  const rival = rivalSeat()
+  if (rival !== null && state.inBar[rival] && !before?.inBar[rival] && !inBar()) ui.notice(`${state.names[rival]} is in the dive bar. Pick Dive bar to join in`)
   if (state.phase === 'waiting') {
     const room = location.pathname.slice(1)
     if (ui.showing !== 'invite') ui.showInvite(room)
@@ -229,7 +214,7 @@ function leave(): void {
   ui.notice('')
   history.replaceState(null, '', '/')
   theatre.newRound(1)
-  showNight(null)
+  showBar(null)
   rig.setView('menu')
   ui.showMenu()
 }
@@ -239,19 +224,24 @@ async function setLook(id: LookId): Promise<void> {
   ui.setLook(id, true)
   remember(LOOK_KEY, id)
   try {
-    await theatre.setLook(id)
+    if (!(await theatre.setLook(id))) return
   } catch {
     ui.notice('That look could not be loaded. Check the connection and try again')
   }
-  // somebody may have picked another one in the meantime
-  if (look === id) ui.setLook(theatre.stage.look.id, false)
+  // this one failed, but somebody may have picked another in the meantime
+  if (look !== id) return
+  look = theatre.stage.look.id
+  ui.setLook(look, false)
+  tellBar()
+  const state = match?.state ?? null
+  showBar(state)
+  const rival = rivalSeat()
+  if (inBar() && rival !== null && state?.phase === 'playing' && !state.inBar[rival]) ui.notice('The cards come out when the other player is in the dive bar too')
 }
 
 function savedLook(): LookId {
   const saved = new URLSearchParams(location.search).get('look') ?? recall(LOOK_KEY)
-  if (!saved || !(saved in LOOKS)) return 'ice'
-  const id = saved as LookId
-  return LOOKS[id].adult && !pass.adult ? 'ice' : id
+  return saved && saved in LOOKS ? (saved as LookId) : 'ice'
 }
 
 canvas.addEventListener('pointerdown', () => match?.skipReplay())
@@ -286,7 +276,6 @@ function frame(now: number): void {
 requestAnimationFrame(frame)
 
 ui.setLook(look, false)
-showNight(null)
 const code = location.pathname.slice(1)
 ui.showMenu()
 ui.ready()

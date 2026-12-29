@@ -11,8 +11,6 @@ export interface Look {
   blocks: Substance
   ice: IceLook
   place: 'room' | 'arctic' | 'bar'
-  /** only for those who said they are 18 or older */
-  adult?: true
   sun: { direction: Vector3; color: Color; strength: number; softness: number }
   /** turns the captured surroundings so its brightest side matches the sun */
   surroundings: { turn: number; light: number; backdrop: number; blur: number }
@@ -58,7 +56,7 @@ export const LOOKS: Record<LookId, Look> = {
     lens: { exposure: 1.62, bloom: 0.06, blur: 0.5, occlusion: 0.75, contrast: 1.2, saturation: 1.22 },
   },
   bar: {
-    id: 'bar', name: 'Bar', blocks: 'ice', place: 'bar', adult: true,
+    id: 'bar', name: 'Dive bar', blocks: 'ice', place: 'bar',
     // the clear ice of a good drink, with a little whisky in it
     ice: { absorb: new Vector3(0.0016, 0.0042, 0.0098), cloud: 0.15, frost: 0.08, cracks: 0.7 },
     sun: { direction: BAR_LAMP, color: new Color(1, 0.76, 0.5), strength: 2.6, softness: 6 },

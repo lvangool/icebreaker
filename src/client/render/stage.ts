@@ -25,6 +25,8 @@ export class Stage {
   readonly mallets: [Mallet, Mallet]
   readonly sun = new DirectionalLight()
   look: Look = LOOKS.ice
+  /** counts the looks that were asked for: only the last one may still come up */
+  private asked = 0
   quality: Quality
 
   private readonly pipeline: Pipeline
@@ -58,9 +60,12 @@ export class Stage {
     this.useQuality(quality)
   }
 
-  async show(id: LookId): Promise<void> {
+  async show(id: LookId): Promise<boolean> {
+    const turn = ++this.asked
     const look = LOOKS[id]
     const [{ picture, light }] = await Promise.all([loadSurroundings(this.renderer, look.place), this.build(look.place)])
+    // another look was asked for while this one was loading
+    if (turn !== this.asked) return false
     this.look = look
     const { scene, sun } = this
 
@@ -95,6 +100,7 @@ export class Stage {
     world.groundY.value = 0
     world.groundColor.value.copy(look.ground)
     Object.assign(this.pipeline.lens, look.lens)
+    return true
   }
 
   /** the arctic and the bar are only made when somebody asks for them */

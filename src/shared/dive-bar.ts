@@ -1,14 +1,7 @@
 import { LARGE, SMALL_COUNT } from './layout.ts'
 import { createRandom } from './random.ts'
 
-// the 18+ mode: cards frozen in the ice. words only, nothing explicit, and every card may be skipped.
-// it knows nothing about consent: the session decides which level is in force.
-
-export const NIGHTS = ['off', 'rowdy', 'spicy'] as const
-export type Night = (typeof NIGHTS)[number]
-
-export const milder = (a: Night, b: Night): Night => (NIGHTS.indexOf(a) < NIGHTS.indexOf(b) ? a : b)
-export const isNight = (value: unknown): value is Night => NIGHTS.includes(value as Night)
+// the cards frozen in the ice of the dive bar. words only, nothing explicit, and every card may be skipped.
 
 export type CardKind = 'drink' | 'dare' | 'confess'
 
@@ -84,13 +77,11 @@ export const CARDS: readonly Card[] = [
 const DEALT = 8
 
 /** put cards into some of the small blocks that still stand */
-export function dealCards(night: Night, seed: number, present: ArrayLike<number>): DealtCard[] {
-  if (night === 'off') return []
+export function dealCards(seed: number, present: ArrayLike<number>): DealtCard[] {
   const random = createRandom(seed)
   const blocks = shuffled(Array.from({ length: SMALL_COUNT }, (_, i) => i).filter((i) => i !== LARGE && present[i]), random)
-  const deck = shuffled(CARDS.map((_, i) => i).filter((i) => night === 'spicy' || !CARDS[i]!.spicy), random)
-  // on a spicy night the spicy cards come first, with a few others among them
-  if (night === 'spicy') deck.sort((a, b) => rank(a) - rank(b))
+  // the spicy cards come first, with a few others among them
+  const deck = shuffled(CARDS.map((_, i) => i), random).sort((a, b) => rank(a) - rank(b))
   const count = Math.min(DEALT, Math.ceil(blocks.length / 3))
   return blocks.slice(0, count).map((block, n) => ({ block, card: deck[n]! }))
 }

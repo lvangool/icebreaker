@@ -1,4 +1,4 @@
-import { type DealtCard, isNight, type Night } from './after-dark.ts'
+import type { DealtCard } from './dive-bar.ts'
 import { BODY_COUNT } from './layout.ts'
 
 // messages between a player's screen and whoever runs the game: a worker in the same browser when two
@@ -24,9 +24,8 @@ export interface GameState {
   connected: [boolean, boolean]
   /** who has asked to play again */
   ready: [boolean, boolean]
-  /** the 18+ level each player agreed to, and the milder of the two, which is in force */
-  agreed: [Night, Night]
-  night: Night
+  /** who is playing in the dive bar. the look is up to each player, but the cards need both */
+  inBar: [boolean, boolean]
   /** the cards still frozen in the ice */
   cards: DealtCard[]
 }
@@ -50,7 +49,7 @@ export type ClientMessage =
   | { type: 'strike'; x: number; z: number; power: number }
   | { type: 'again' }
   | { type: 'name'; name: string }
-  | { type: 'night'; level: Night }
+  | { type: 'bar'; inside: boolean }
 
 export type ServerMessage =
   | { type: 'welcome'; room: string; seat: Seat | null; token: string }
@@ -98,8 +97,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { type: 'again' }
     case 'name':
       return typeof message.name === 'string' ? { type: 'name', name: message.name } : null
-    case 'night':
-      return isNight(message.level) ? { type: 'night', level: message.level } : null
+    case 'bar':
+      return typeof message.inside === 'boolean' ? { type: 'bar', inside: message.inside } : null
     default:
       return null
   }

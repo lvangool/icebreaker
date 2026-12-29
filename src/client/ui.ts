@@ -1,5 +1,5 @@
 import qrcode from 'qrcode-generator'
-import { type Card, type CardKind, type Night } from '../shared/after-dark.ts'
+import type { Card, CardKind } from '../shared/dive-bar.ts'
 import { DEFAULT_NAMES, type GameState, NAME_LENGTH, other, ROOM_CODE, type Seat } from '../shared/protocol.ts'
 import type { LookId } from './render/looks.ts'
 
@@ -13,8 +13,6 @@ export interface UiEvents {
   look(id: LookId): void
   mute(muted: boolean): void
   rename(names: Array<[Seat, string]>): void
-  /** the 18+ button */
-  night(): void
 }
 
 const find = <T extends Element>(selector: string): T => {
@@ -23,7 +21,7 @@ const find = <T extends Element>(selector: string): T => {
   return element
 }
 
-type Topic = 'rules' | 'invite' | 'over' | 'names' | 'trouble' | 'age' | 'night' | 'card'
+type Topic = 'rules' | 'invite' | 'over' | 'names' | 'trouble' | 'card'
 
 const CARD_TITLE: Record<CardKind, string> = { drink: 'Drink', dare: 'Dare', confess: 'Confess' }
 
@@ -54,7 +52,6 @@ export class Ui {
     })
     find('#help').addEventListener('click', () => this.showRules())
     find('#leave').addEventListener('click', () => events.leave())
-    find('#night').addEventListener('click', () => events.night())
     find('#mute').addEventListener('click', () => this.setMuted(!this.muted, true))
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-look]')) {
       button.addEventListener('click', () => events.look(button.dataset.look as LookId))
@@ -168,6 +165,7 @@ export class Ui {
       </ul>
       <p><strong>To hit,</strong> press on a block, hold to raise the mallet, and let go. A quick tap is a light hit. Slide off the ice to change your mind.</p>
       <p><strong>To look around,</strong> drag next to the ice. Zoom with the wheel or two fingers. On a keyboard, use the arrows and space.</p>
+      <p><strong>In the dive bar,</strong> the penguin swears, and some blocks hide a card with a drink, a dare or a confession. Skip any card you like. Water counts as a drink.</p>
       <div class="actions"><button type="button" class="main" data-do="close">Got it</button></div>`)
   }
 
@@ -214,43 +212,7 @@ export class Ui {
       </div>`, { again: () => this.events.again(), leave: () => this.events.leave() })
   }
 
-  // --- the 18+ part
-
-  /** `night` is what the game is having, and `wanted` what this screen asked for */
-  setNight(adult: boolean, night: Night, wanted: Night): void {
-    const button = find<HTMLButtonElement>('#night')
-    button.setAttribute('aria-pressed', String(night !== 'off'))
-    button.classList.toggle('waiting', night === 'off' && wanted !== 'off')
-    find<HTMLElement>('[data-look="bar"]').hidden = !adult
-    if (night === 'off') this.hush()
-  }
-
-  showAgeCheck(confirmed: () => void): void {
-    this.open('age', 'Adults only', `
-      <p>After dark, the penguin swears like a sailor and there are cards frozen in the ice, with drinks, dares and confessions. Some are about sex. It is all words, no pictures.</p>
-      <p>Only go on if everyone at this screen is 18 or older.</p>
-      <div class="actions">
-        <button type="button" class="main" data-do="confirm">We are all 18 or older</button>
-        <button type="button" class="plain" data-do="close">Go back</button>
-      </div>`, { confirm: confirmed })
-  }
-
-  showNight(wanted: Night, choose: (night: Night) => void): void {
-    const option = (night: Night, title: string, text: string): string =>
-      `<button type="button" class="main" data-do="${night}" aria-pressed="${night === wanted}">${title}<small>${text}</small></button>`
-    const pick = (night: Night) => (): void => {
-      this.dialog.close()
-      choose(night)
-    }
-    this.open('night', 'After dark', `
-      <div class="actions">
-        ${option('rowdy', 'Rowdy', 'A foul-mouthed penguin, drinks and dares')}
-        ${option('spicy', 'Spicy', 'All of that, and a much dirtier mind')}
-        ${option('off', 'Off', 'A penguin with manners')}
-      </div>
-      <p>You may skip any card, and water counts as a drink. On two devices it starts when you have both said yes, at the milder of your two choices.</p>
-      <p>There is also a new look, Bar.</p>`, { rowdy: pick('rowdy'), spicy: pick('spicy'), off: pick('off') })
-  }
+  // --- the dive bar
 
   showCard(card: Card, seat: Seat): void {
     const mine = this.shared || seat === this.seat
@@ -265,6 +227,11 @@ export class Ui {
     this.dialog.dataset.kind = card.kind
   }
 
+  /** put an open card away. whatever waits behind it still shows */
+  dropCard(): void {
+    if (this.topic === 'card') this.dialog.close()
+  }
+
   /** words over the penguin's head */
   speak(text: string, seconds: number): void {
     clearTimeout(this.bubbleTimer)
@@ -273,7 +240,7 @@ export class Ui {
     this.bubbleTimer = window.setTimeout(() => this.hush(), seconds * 1000 + 900)
   }
 
-  private hush(): void {
+  hush(): void {
     this.bubble.hidden = true
   }
 
