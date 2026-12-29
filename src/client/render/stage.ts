@@ -1,5 +1,6 @@
 import {
-  DirectionalLight, type Group, type Mesh, MeshPhysicalMaterial, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
+  DirectionalLight, type Group, type Material, Mesh, MeshPhysicalMaterial, type Object3D, PCFShadowMap, PerspectiveCamera,
+  Points, Scene, Vector3, WebGLRenderer,
 } from 'three'
 import { FRAME_HEIGHT } from '../../shared/layout.ts'
 import { createArctic } from './arctic.ts'
@@ -10,11 +11,11 @@ import { world } from './ice.ts'
 import { LOOKS, type Look, type LookId } from './looks.ts'
 import { Mallet } from './mallet.ts'
 import { Pipeline } from './pipeline.ts'
-import { QUALITIES, type Quality } from './quality.ts'
+import { onPhone, QUALITIES, type Quality } from './quality.ts'
 import { createTable } from './room.ts'
 import { softenShadows } from './shadows.ts'
-import { density, plastic } from './surface.ts'
-import { BRIGHTEST, loadSurroundings } from './surroundings.ts'
+import { density, mapsReady, plastic } from './surface.ts'
+import { BRIGHTEST, fetchSurroundings, forgetSurroundings, loadSurroundings, type Surroundings } from './surroundings.ts'
 
 /** everything that can be seen, and the camera that sees it */
 export class Stage {
@@ -33,10 +34,24 @@ export class Stage {
   private readonly places: Record<Look['place'], Group[]>
   private readonly built = new Map<Look['place'], Promise<void>>([['room', Promise.resolve()]])
   private scale = 1
+  /** what the scene is set up for now, with the light that belongs to it */
+  private worn: { look: Look; surroundings: Surroundings } | null = null
+  /** the size and quality that the canvas and the pictures behind it were made for */
+  private fitted = ''
+  /** varnish on wood and plastic, and the soft sheen of snow and down. fixed, because it takes other shaders */
+  private readonly coats: boolean
+  /** the look that is being brought in */
+  private coming: Promise<boolean> | null = null
+  /** counts how often the graphics chip was given back. nothing that was on there before is any good */
+  private life = 0
+  private lost = false
+  /** the browser took the graphics chip away, or gave it back */
+  onLost: (lost: boolean) => void = () => {}
 
   constructor(canvas: HTMLCanvasElement, quality: Quality['name']) {
     softenShadows()
     this.quality = QUALITIES[quality]
+    this.coats = quality !== 'low' && !onPhone()
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = PCFShadowMap
@@ -58,17 +73,106 @@ export class Stage {
     this.scene.add(this.sun, this.sun.target)
     this.sun.target.position.set(0, FRAME_HEIGHT * 0.6, 0)
     this.useQuality(quality)
+    this.pipeline.compilePasses()
+
+    for (const [event, lost] of [['webglcontextlost', true], ['webglcontextrestored', false]] as const) {
+      canvas.addEventListener(event, () => {
+        this.lost = lost
+        this.onLost(lost)
+      })
+    }
   }
 
+  /** change to a look once all of it is ready. the look before it stays on the screen until then. false when another was picked */
   async show(id: LookId): Promise<boolean> {
-    const turn = ++this.asked
-    const look = LOOKS[id]
-    const [{ picture, light }] = await Promise.all([loadSurroundings(this.renderer, look.place), this.build(look.place)])
-    // another look was asked for while this one was loading
-    if (turn !== this.asked) return false
-    this.look = look
-    const { scene, sun } = this
+    const coming = this.bring(LOOKS[id], ++this.asked)
+    this.coming = coming
+    try {
+      return await coming
+    } finally {
+      if (this.coming === coming) this.coming = null
+    }
+  }
 
+  private async bring(look: Look, turn: number): Promise<boolean> {
+    const wanted = (): boolean => turn === this.asked
+    while (wanted()) {
+      const { life } = this
+      const goOn = (): boolean => wanted() && !this.lost && life === this.life
+      try {
+        const [surroundings] = await Promise.all([loadSurroundings(this.renderer, look.place), this.build(look.place), mapsReady()])
+        await this.prepare(look, surroundings, goOn)
+        if (goOn()) {
+          this.look = look
+          this.wear(look, surroundings)
+          // the first picture sends the textures over, and that takes a while. nobody has to look at a half finished one
+          this.render(world.time.value, false)
+          return true
+        }
+      } catch (error) {
+        // without a graphics chip everything fails, and that is not the fault of this look
+        if (goOn()) throw error
+      }
+      while (this.lost) await nextFrame()
+    }
+    return false
+  }
+
+  /** get a look ready that nobody asked for yet. its files always come in, the rest only as long as `free` says so */
+  async rehearse(id: LookId, free: () => boolean): Promise<void> {
+    const look = LOOKS[id]
+    await Promise.all([fetchSurroundings(look.place), this.build(look.place)])
+    const { life } = this
+    // all light has the same shape, so any light will do for now
+    if (this.worn) await this.prepare(look, this.worn.surroundings, () => free() && !this.lost && life === this.life)
+  }
+
+  /** after the browser has taken the graphics chip away, everything that was only on there has to be made again */
+  async recover(): Promise<void> {
+    this.life++
+    forgetSurroundings()
+    this.worn = null
+    this.fitted = ''
+    this.sun.shadow.map = null
+    this.resize()
+    this.pipeline.compilePasses()
+    // a look that is on its way in starts over by itself
+    while (this.coming) await this.coming.catch(() => {})
+    if (!this.worn) await this.show(this.look.id)
+  }
+
+  /** build the shaders one by one with a picture in between, because some browsers stand still for each of them */
+  private async prepare(look: Look, surroundings: Surroundings, goOn: () => boolean): Promise<void> {
+    for (const thing of this.different()) {
+      if (!goOn()) return
+      const before = this.worn
+      this.wear(look, surroundings)
+      const started = performance.now()
+      this.pipeline.compile(thing, this.scene, this.camera)
+      if (before) this.wear(before.look, before.surroundings)
+      if (performance.now() - started > 4) await nextFrame()
+    }
+    // `compileAsync` looks at the shader that a thing wears at the moment, and that is the old one again by now
+    const programs = this.renderer.info.programs as unknown as Array<{ isReady(): boolean }>
+    while (goOn() && !programs.every((program) => program.isReady())) await nextFrame()
+  }
+
+  /** one thing for each material in the scene */
+  private different(): Object3D[] {
+    const seen = new Set<Material | Material[]>()
+    const things: Object3D[] = []
+    this.scene.traverse((thing) => {
+      if (!(thing instanceof Mesh || thing instanceof Points) || seen.has(thing.material)) return
+      seen.add(thing.material)
+      things.push(thing)
+    })
+    return things
+  }
+
+  private wear(look: Look, surroundings: Surroundings): void {
+    this.worn = { look, surroundings }
+    const { picture, light } = surroundings
+    const { scene, sun } = this
     for (const [place, things] of Object.entries(this.places)) for (const thing of things) thing.visible = place === look.place
     this.blocks.dress(look.blocks, look.ice)
     this.coat()
@@ -100,14 +204,16 @@ export class Stage {
     world.groundY.value = 0
     world.groundColor.value.copy(look.ground)
     Object.assign(this.pipeline.lens, look.lens)
-    return true
   }
 
   /** the arctic and the bar are only made when somebody asks for them */
   private build(place: Look['place']): Promise<void> {
     let building = this.built.get(place)
     if (!building) {
-      building = (place === 'arctic' ? createArctic() : Promise.resolve(createBar())).then((scenery) => {
+      building = (place === 'arctic' ? createArctic() : Promise.resolve(createBar())).then(async (scenery) => {
+        await mapsReady()
+        // it waits out of sight until its look is worn
+        scenery.visible = false
         this.places[place].push(scenery)
         this.scene.add(scenery)
       })
@@ -121,42 +227,65 @@ export class Stage {
   useQuality(name: Quality['name'], scale = 1): void {
     this.quality = QUALITIES[name]
     this.scale = scale
-    this.sun.shadow.mapSize.setScalar(this.quality.shadowSize)
-    this.sun.shadow.map?.dispose()
-    this.sun.shadow.map = null
+    const { shadow } = this.sun
+    if (shadow.mapSize.x !== this.quality.shadowSize) {
+      shadow.mapSize.setScalar(this.quality.shadowSize)
+      shadow.map?.dispose()
+      shadow.map = null
+    }
     this.blocks.setSteps(this.quality.iceSteps)
-    this.coat()
     this.resize()
   }
 
-  /** each extra coat on a material is light worked out twice, too much for a slow device */
+  /** leave the coats off whatever is in the scene now, on a device that does without */
   coat(): void {
+    if (this.coats) return
     this.scene.traverse((thing) => {
       const { material } = thing as Mesh
-      if (!(material instanceof MeshPhysicalMaterial)) return
-      const full = (material.userData.coats ??= { clearcoat: material.clearcoat, sheen: material.sheen }) as { clearcoat: number; sheen: number }
-      material.clearcoat = this.quality.coats ? full.clearcoat : 0
-      material.sheen = this.quality.coats ? full.sheen : 0
+      if (material instanceof MeshPhysicalMaterial) material.clearcoat = material.sheen = 0
     })
   }
 
+  /** this wipes the picture, so only do it right before the next one is drawn */
   resize(): void {
     const canvas = this.renderer.domElement
     const [width, height] = [canvas.clientWidth || 1, canvas.clientHeight || 1]
     const ratio = Math.min(devicePixelRatio, this.quality.pixelRatio) * this.scale
-    this.renderer.setPixelRatio(ratio)
-    this.renderer.setSize(width, height, false)
+    const fitting = [width, height, ratio, this.quality.name].join(' ')
+    if (fitting === this.fitted) return
+    this.fitted = fitting
+    this.renderer.setDrawingBufferSize(width, height, ratio)
     this.pipeline.resize(Math.round(width * ratio), Math.round(height * ratio), this.quality)
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
   }
 
-  render(time: number): void {
+  render(time: number, onScreen = true): void {
     world.time.value = time
     this.pipeline.focus = this.camera.position.distanceTo(FOCUS) - 25
     this.camera.updateMatrixWorld()
-    this.pipeline.render(this.scene, this.camera, time)
+    const icy = this.look.blocks === 'ice'
+    const clear = { fallen: icy && this.blocks.anyFallen, water: this.look.place === 'arctic', sheet: icy }
+    this.pipeline.render(this.scene, this.camera, time, clear, onScreen)
+  }
+
+  /** draw a picture and wait until it is done. says how many ms that took */
+  weigh(time: number): number {
+    const started = performance.now()
+    this.render(time)
+    const gl = this.renderer.getContext()
+    // reading a pixel back is the only way to be sure that the graphics chip is done
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    return performance.now() - started
   }
 }
 
 const FOCUS = new Vector3(0, FRAME_HEIGHT, 0)
+
+/** a hidden page draws no frames, but it may go on loading */
+function nextFrame(): Promise<void> {
+  return new Promise((done) => {
+    requestAnimationFrame(() => done())
+    setTimeout(done, 120)
+  })
+}

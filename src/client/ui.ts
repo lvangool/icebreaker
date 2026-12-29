@@ -78,6 +78,14 @@ export class Ui {
     })
   }
 
+  /** cover the page while there is nothing to see. with `retry`, a tap loads it all again */
+  cover(text: string, retry = false): void {
+    const cover = find<HTMLElement>('#loading')
+    cover.classList.remove('done')
+    cover.querySelector('span')!.textContent = text
+    cover.onclick = retry ? () => location.reload() : null
+  }
+
   ready(): void {
     find('#loading').classList.add('done')
     find<HTMLElement>('#tools').hidden = false

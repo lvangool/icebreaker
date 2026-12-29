@@ -38,6 +38,8 @@ docs/                ARCHITECTURE.md, CREDITS.md, research/ (the real game: rule
 - **Own models and sounds only.** Textures are CC0; list every borrowed file in `docs/CREDITS.md`.
 - **The dive bar is words only**: a swearing penguin and cards. They belong to that look and never show in another
   one. There is no age check and no separate mode: the owner dropped both.
+- **Nothing may need a new shader during a game**, except a look that a player picks (`Stage.prepare`). Nothing may
+  change the size of the canvas after a picture was drawn. Either one shows black on a phone, for seconds.
 - **Realistic, not cartoony.** Check any change to a shader in all four looks and on low quality.
 
 ## Commands

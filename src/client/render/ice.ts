@@ -29,6 +29,8 @@ export interface IceLook {
 
 export interface IceMaterial extends MeshPhysicalMaterial {
   look: { [K in keyof IceLook]: { value: IceLook[K] } }
+  /** how finely light is traced through the clouds */
+  steps: { value: number }
 }
 
 const VERTEX_PARS = /* glsl */ `
@@ -63,6 +65,7 @@ const FRAGMENT_PARS = /* glsl */ `
   uniform mat4 uViewProjection;
   uniform vec3 uHalf;
   uniform vec3 uAbsorb;
+  uniform int uSteps;
   uniform float uCloud;
   uniform float uFrost;
   uniform float uCracks;
@@ -230,8 +233,8 @@ const FRAGMENT_PARS = /* glsl */ `
 
       if (bounce < 2) {
         // cloud gathers in the middle, where the water froze last and trapped its air
-        float stride = far / float(ICE_STEPS);
-        for (int i = 0; i < ICE_STEPS; i++) {
+        float stride = far / float(uSteps);
+        for (int i = 0; i < uSteps; i++) {
           vec3 p = at + ray * stride * (float(i) + dither);
           vec3 inward = 1.0 - abs(p) / uHalf;
           float core = smoothstep(0.08, 0.8, min(inward.x, inward.z)) * smoothstep(0.0, 0.7, inward.y);
@@ -362,15 +365,16 @@ export function createIceMaterial(half: Vector3, look: IceLook, steps: number, f
   const material = new MeshPhysicalMaterial({
     color: 0xffffff, roughness: 0.1, metalness: 0, ior: 1.31, specularIntensity: 1,
   }) as IceMaterial
+  material.steps = { value: steps }
   material.look = {
     absorb: { value: look.absorb }, cloud: { value: look.cloud }, frost: { value: look.frost }, cracks: { value: look.cracks },
   }
-  material.defines = { ...material.defines, ICE_STEPS: steps }
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, {
       uNoise: { value: noiseTexture() },
       uDamage: { value: damageTexture },
       uFirst: { value: first },
+      uSteps: material.steps,
       uBehind: behind.picture,
       uBehindSize: behind.size,
       uViewProjection: behind.viewProjection,

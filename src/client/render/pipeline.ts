@@ -1,6 +1,6 @@
 import {
-  DepthTexture, FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter,
-  NoBlending, OrthographicCamera, PlaneGeometry, type PerspectiveCamera, Scene, ShaderMaterial, type Texture,
+  type Camera, DepthTexture, FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter,
+  NoBlending, type Object3D, OrthographicCamera, PlaneGeometry, type PerspectiveCamera, Scene, ShaderMaterial, type Texture,
   Vector2, type WebGLRenderer, WebGLRenderTarget,
 } from 'three'
 import type { Quality } from './quality.ts'
@@ -27,6 +27,8 @@ const DEPTH = /* glsl */ `
   uniform float far;
   float viewDepth(float depth) { return near * far / (far - depth * (far - near)); }
 `
+
+export type ClearLayers = Record<'fallen' | 'water' | 'sheet', boolean>
 
 export interface LensSettings {
   exposure: number
@@ -274,7 +276,23 @@ export class Pipeline {
     behind.size.value.set(width, height)
   }
 
-  render(scene: Scene, camera: PerspectiveCamera, time: number): void {
+  /** get the shaders ready that `thing` needs to be drawn as part of `scene` */
+  compile(thing: Object3D, scene: Scene, camera: Camera): void {
+    // a shader for a picture in memory is not the same as one for the screen
+    this.renderer.setRenderTarget(this.main)
+    this.renderer.compile(thing, camera, scene)
+  }
+
+  /** the same for the passes over the whole picture, also those that this quality does without */
+  compilePasses(): void {
+    for (const material of [this.copyPass, this.occlusionPass, this.softenPass, this.defocusPass, this.shrinkPass, this.growPass]) {
+      this.quad.material = material
+      this.compile(this.stage, this.stage, this.eye)
+    }
+  }
+
+  /** `clear` says which clear layers have anything in them. an empty one would cost a slow device as much as a full one */
+  render(scene: Scene, camera: PerspectiveCamera, time: number, clear: ClearLayers, onScreen = true): void {
     const { renderer, main } = this
     behind.viewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
 
@@ -284,13 +302,13 @@ export class Pipeline {
     renderer.autoClear = false
     renderer.shadowMap.needsUpdate = false
 
-    this.photograph(camera)
-    this.draw(scene, camera, LAYER.fallen)
-    this.photograph(camera)
-    this.draw(scene, camera, LAYER.water)
-    this.photograph(camera)
-    this.draw(scene, camera, LAYER.sheet)
-    this.draw(scene, camera, LAYER.spray)
+    if (clear.fallen || clear.water || clear.sheet) this.photograph(camera)
+    for (const layer of ['fallen', 'water'] as const) {
+      if (!clear[layer]) continue
+      this.draw(scene, camera, LAYER[layer])
+      this.photograph(camera)
+    }
+    this.draw(scene, camera, LAYER.sheet, LAYER.spray)
     renderer.autoClear = true
 
     if (this.quality.occlusion) this.shade(camera)
@@ -318,14 +336,15 @@ export class Pipeline {
     uniforms.saturation!.value = this.lens.saturation
     uniforms.time!.value = time % 10
     uniforms.aspect!.value = main.width / main.height
-    this.run(this.lensPass, null)
+    if (onScreen) this.run(this.lensPass, null)
   }
 
-  private draw(scene: Scene, camera: PerspectiveCamera, layer: number): void {
+  private draw(scene: Scene, camera: PerspectiveCamera, layer: number, along = layer): void {
     const { background } = scene
     // the sky belongs to the first layer only
     if (layer !== LAYER.solid) scene.background = null
     camera.layers.set(layer)
+    camera.layers.enable(along)
     this.renderer.setRenderTarget(this.main)
     this.renderer.render(scene, camera)
     scene.background = background

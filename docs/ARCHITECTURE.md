@@ -72,7 +72,24 @@ The fourth look is more than a look: the penguin swears, and there are cards in 
 ## Picture quality
 
 `render/quality.ts` watches the time between frames and steps down through three qualities and then the
-resolution, and back up when there is room. Ice is by far the most work, then the soft shadows.
+resolution. A phone starts at the best quality it can get, and computers start by their number of cores.
+
+- **Slow frames are not enough to step down.** A phone that saves its battery shows 30 frames a second however
+  light the picture is. So the keeper has a few pictures weighed first (`Stage.weigh`): it steps down only when
+  making them takes long, and up only when there is time to spare.
+- **No step may need another shader.** Building one takes a phone seconds. Steps change numbers, sizes and passes.
+  What would need other shaders, such as the varnish on wood, is decided once, when the page starts.
+- **A change of size wipes the picture.** So it waits until right before the next one is drawn (`fit` in `main.ts`).
+  Done after drawing, the screen is black until the next picture is ready.
+
+## Loading
+
+The first look is loaded, built and drawn a few times while the page is still covered (`warmUp`). After that the
+files of the other looks come in, and their shaders are built one by one until that causes a stutter (`rehearse`).
+A look that was picked is made ready while the one before it stays on the screen (`Stage.prepare`).
+
+A browser may take the graphics chip away, for example when a phone switches to another app. `Stage.recover` makes
+everything again that was only on there: the captured light, the pictures behind the canvas and the shaders.
 
 ## Known limits
 

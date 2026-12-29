@@ -53,10 +53,10 @@ async function packPanorama(name: string, size: '1k' | '2k', quality: number): P
   console.log(`${name}: brightest ${(brightest / 3).toFixed(0)} at u ${u.toFixed(3)} v ${v.toFixed(3)}`)
 }
 
-async function packSurface(name: string, maps: string[], size: number, quality: number): Promise<void> {
+async function packSurface(name: string, maps: string[], size: number, quality: number, suffix = ''): Promise<void> {
   for (const map of maps) {
     const file = await fetchOriginal(`Textures/jpg/2k/${name}/${name}_${map}_2k.jpg`)
-    await sharp(file).resize(size, size).webp({ quality, effort: 6 }).toFile(join(output, `${name}_${map}.webp`))
+    await sharp(file).resize(size, size).webp({ quality, effort: 6 }).toFile(join(output, `${name}_${map}${suffix}.webp`))
   }
 }
 
@@ -64,4 +64,6 @@ await packPanorama('horn-koppe_snow', '2k', 88)
 await packPanorama('lythwood_room', '1k', 88)
 await packPanorama('warm_bar', '2k', 86)
 await packSurface('wood_table_worn', ['diff', 'nor_gl', 'arm'], 2048, 82)
+// a phone has a small screen and little memory
+await packSurface('wood_table_worn', ['diff', 'nor_gl', 'arm'], 1024, 82, '_small')
 await packSurface('snow_02', ['diff', 'nor_gl', 'arm'], 1024, 80)

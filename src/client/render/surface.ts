@@ -1,6 +1,5 @@
 import {
-  CanvasTexture, Color, LinearSRGBColorSpace, MeshPhysicalMaterial,
-  RepeatWrapping, SRGBColorSpace, type Texture, TextureLoader,
+  CanvasTexture, Color, ImageLoader, LinearSRGBColorSpace, MeshPhysicalMaterial, RepeatWrapping, SRGBColorSpace, Texture,
 } from 'three'
 import { createRandom } from '../../shared/random.ts'
 import { damageTexture, READ_CUTS } from './damage.ts'
@@ -184,12 +183,40 @@ function crackPattern(): Texture {
   return texture
 }
 
-const loader = new TextureLoader()
+interface SharedMap {
+  texture: Texture
+  /** null when the download failed */
+  ready: Promise<void> | null
+}
 
+const maps = new Map<string, SharedMap>()
+
+/** the same file is only loaded once, whoever asks for it. it comes in later: see `mapsReady` */
 export function loadMap(url: string, color = false): Texture {
-  const texture = loader.load(url)
+  const known = maps.get(url)
+  if (known) return known.texture
+  const texture = new Texture()
   texture.wrapS = texture.wrapT = RepeatWrapping
   texture.anisotropy = 8
   texture.colorSpace = color ? SRGBColorSpace : LinearSRGBColorSpace
+  const map: SharedMap = { texture, ready: null }
+  maps.set(url, map)
+  // a failure is for whoever waits in `mapsReady`
+  fill(url, map).catch(() => {})
   return texture
+}
+
+function fill(url: string, map: SharedMap): Promise<void> {
+  map.ready = new ImageLoader().loadAsync(url).then(async (image) => {
+    await image.decode()
+    map.texture.image = image
+    map.texture.needsUpdate = true
+  })
+  map.ready.catch(() => (map.ready = null))
+  return map.ready
+}
+
+/** wait for all textures, and try the ones that failed again. without its textures a table is black */
+export async function mapsReady(): Promise<void> {
+  await Promise.all([...maps].map(([url, map]) => map.ready ?? fill(url, map)))
 }

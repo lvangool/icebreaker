@@ -2,7 +2,11 @@ import { Float32BufferAttribute, Group, Mesh, MeshPhysicalMaterial, Vector2 } fr
 import armMap from '../assets/wood_table_worn_arm.webp'
 import colorMap from '../assets/wood_table_worn_diff.webp'
 import normalMap from '../assets/wood_table_worn_nor_gl.webp'
+import smallArmMap from '../assets/wood_table_worn_arm_small.webp'
+import smallColorMap from '../assets/wood_table_worn_diff_small.webp'
+import smallNormalMap from '../assets/wood_table_worn_nor_gl_small.webp'
 import { softBox } from './geometry.ts'
+import { onPhone } from './quality.ts'
 import { loadMap, sheltered } from './surface.ts'
 
 const WIDTH = 1700
@@ -33,10 +37,10 @@ export function createTable(finish = WELL_USED): Group {
   }
   top.setAttribute('uv', new Float32BufferAttribute(uv, 2))
 
-  const arm = loadMap(armMap)
+  const [color, normal, arm] = onPhone() ? [smallColorMap, smallNormalMap, smallArmMap] : [colorMap, normalMap, armMap]
   const wood = new MeshPhysicalMaterial({
-    map: loadMap(colorMap, true), normalMap: loadMap(normalMap), normalScale: new Vector2(0.55, 0.55),
-    roughnessMap: arm, roughness: 0.92, clearcoat: finish.varnish, clearcoatRoughness: finish.wet,
+    map: loadMap(color, true), normalMap: loadMap(normal), normalScale: new Vector2(0.55, 0.55),
+    roughnessMap: loadMap(arm), roughness: 0.92, clearcoat: finish.varnish, clearcoatRoughness: finish.wet,
   })
   wood.color.setRGB(...finish.tint)
   const table = new Group()

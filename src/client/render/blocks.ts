@@ -31,6 +31,7 @@ class BlockSet {
   readonly group = new Group()
   private readonly batches: { small: Batch; large: Batch }
   private readonly layer: number
+  private readonly here = new Set<number>()
 
   constructor(layer: number, geometry: Record<Substance, { small: BufferGeometry; large: BufferGeometry }>) {
     this.layer = layer
@@ -61,7 +62,13 @@ class BlockSet {
     }
   }
 
+  get empty(): boolean {
+    return this.here.size === 0
+  }
+
   place(index: number, matrix: Matrix4 | null): void {
+    if (matrix) this.here.add(index)
+    else this.here.delete(index)
     const { mesh } = index === LARGE ? this.batches.large : this.batches.small
     mesh.setMatrixAt(index === LARGE ? 0 : index, matrix ?? HIDDEN)
     mesh.instanceMatrix.needsUpdate = true
@@ -107,11 +114,11 @@ export class Blocks {
   }
 
   setSteps(steps: number): void {
-    for (const material of [this.ice.small, this.ice.large]) {
-      if (material.defines!.ICE_STEPS === steps) continue
-      material.defines!.ICE_STEPS = steps
-      material.needsUpdate = true
-    }
+    for (const material of [this.ice.small, this.ice.large]) material.steps.value = steps
+  }
+
+  get anyFallen(): boolean {
+    return !this.fallen.empty
   }
 
   /** new blocks for a new round, whole again */

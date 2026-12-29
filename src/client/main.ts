@@ -17,6 +17,12 @@ const LOOK_KEY = 'icebreaker-look'
 const MUTE_KEY = 'icebreaker-muted'
 /** let the penguin finish falling before anything covers it */
 const CURTAIN_MS = 4300
+/** how long a browser may take to give the graphics chip back */
+const LOST_MS = 6000
+/** let the page settle before anything is prepared in the background */
+const REST_MS = 1500
+/** a frame that took longer than this is a stutter that people see */
+const STUTTER_MS = 150
 /** a card is only read out once its block has hit the table */
 const CARD_MS = 1100
 
@@ -24,11 +30,16 @@ const canvas = document.querySelector<HTMLCanvasElement>('#stage')!
 const sound = new Sound()
 /** ?quality=high holds the picture there, for screenshots and for comparing */
 const fixedQuality = QUALITIES[new URLSearchParams(location.search).get('quality') as Quality['name']]?.name
-const keeper = new QualityKeeper(fixedQuality ?? firstGuess())
+const guess = firstGuess()
+const keeper = new QualityKeeper(fixedQuality ?? guess.start, guess.most)
+const NO_GRAPHICS = new Error('webgl2 is not available')
 let match: Match | null = null
 let look: LookId = savedLook()
 let curtain = 0
 let cardTimer = 0
+let lostTimer = 0
+/** the game has been on the screen */
+let running = false
 /** people who asked for less movement are not shown a replay by surprise */
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -51,16 +62,21 @@ const muted = recall(MUTE_KEY) === 'yes'
 ui.setMuted(muted)
 sound.setMuted(muted)
 
-const { stage, rig, theatre, input } = await setTheStage()
+const { stage, rig, theatre, input } = await setTheStage().catch((error: Error) => {
+  if (error !== NO_GRAPHICS) ui.cover('The game could not be loaded. Tap to try again', true)
+  throw error
+})
 
 async function setTheStage(): Promise<{ stage: Stage; rig: CameraRig; theatre: Theatre; input: Input }> {
   let stage: Stage
   try {
     stage = new Stage(canvas, keeper.quality)
   } catch {
-    document.querySelector('#loading span')!.textContent = 'This browser can’t show 3D graphics. Try a newer one, or turn on hardware acceleration.'
-    throw new Error('webgl2 is not available')
+    ui.cover('This browser can’t show 3D graphics. Try a newer one, or turn on hardware acceleration.')
+    throw NO_GRAPHICS
   }
+  // that may already happen while the first look is loading
+  stage.onLost = (lost) => showLoss(stage, lost)
   const rig = new CameraRig(stage.camera)
   const theatre = await Theatre.create(stage, sound, rig)
   await theatre.setLook(look)
@@ -74,6 +90,19 @@ async function setTheStage(): Promise<{ stage: Stage; rig: CameraRig; theatre: T
     touched: () => sound.wake(),
   })
   return { stage, rig, theatre, input }
+}
+
+function showLoss(stage: Stage, lost: boolean): void {
+  ui.cover('One moment, the picture is coming back')
+  clearTimeout(lostTimer)
+  const giveUp = (): void => ui.cover('The picture is gone. Tap to load the game again', true)
+  lostTimer = window.setTimeout(giveUp, LOST_MS)
+  if (lost) return
+  stage.recover().then(() => {
+    clearTimeout(lostTimer)
+    // a page that is still loading takes the cover away by itself
+    if (running) ui.ready()
+  }, giveUp)
 }
 
 function play(where: 'shared' | { room: string | null }): void {
@@ -217,6 +246,7 @@ function leave(): void {
   showBar(null)
   rig.setView('menu')
   ui.showMenu()
+  rehearseSoon()
 }
 
 async function setLook(id: LookId): Promise<void> {
@@ -248,19 +278,33 @@ canvas.addEventListener('pointerdown', () => match?.skipReplay())
 window.addEventListener('keydown', ({ key }) => {
   if (key === ' ' || key === 'Enter' || key === 'Escape') match?.skipReplay()
 })
-window.addEventListener('resize', () => {
-  stage.resize()
+window.addEventListener('resize', () => (refit = true))
+
+/** the size or the quality is not right any more. changing it wipes the picture, so that waits for the next one */
+let refit = false
+function fit(): void {
+  refit = false
+  stage.useQuality(keeper.quality, keeper.scale)
   theatre.fit()
-})
+}
 
 let last = performance.now()
 let time = 0
+let rehearsing = false
+let rehearseTimer = 0
+/** preparing other looks makes this device stutter, so it does not do that any more */
+let stutters = false
+/** the page was hidden, and the first frame after that says nothing */
+let returning = false
 function frame(now: number): void {
   requestAnimationFrame(frame)
   const elapsed = now - last
   last = now
   if (elapsed <= 0) return
+  if (rehearsing && !returning) stutters ||= elapsed > STUTTER_MS
+  returning = false
   const dt = Math.min(elapsed / 1000, 0.1)
+  if (refit) fit()
   // the camera first: the mallet goes to where the pointer is in the picture that is about to be drawn
   rig.update(dt, theatre.birdPlace)
   match?.update(dt)
@@ -268,18 +312,50 @@ function frame(now: number): void {
   for (const hand of theatre.hands) hand.update(theatre.playback?.now ?? now, dt, stage.camera.position)
   const head = theatre.birdHead.project(stage.camera)
   ui.placeBubble(((head.x + 1) / 2) * innerWidth, ((1 - head.y) / 2) * innerHeight)
-  stage.render(time)
-  if (!fixedQuality && keeper.watch(elapsed)) {
-    stage.useQuality(keeper.quality, keeper.scale)
-    theatre.fit()
-  }
+  const weight = keeper.weighing ? stage.weigh(time) : undefined
+  if (weight === undefined) stage.render(time)
+  if (!fixedQuality && keeper.watch(elapsed, weight)) refit = true
 }
-requestAnimationFrame(frame)
+
+/** all that would make the game stutter later on is done here, while the page is still covered */
+function warmUp(): void {
+  stage.weigh(0)
+  if (fixedQuality) return
+  keeper.settle(() => {
+    fit()
+    // a chip that was asleep is slow at first
+    return Math.min(...Array.from({ length: 4 }, () => stage.weigh(0)))
+  })
+}
+
+/** the other looks, one after the other, so that a change of look does not stop the game */
+async function rehearse(): Promise<void> {
+  if (rehearsing) return
+  rehearsing = true
+  const free = (): boolean => match?.state?.phase !== 'playing' && !stutters
+  for (const id of Object.keys(LOOKS) as LookId[]) {
+    // a failed download is no news before somebody asks for that look
+    if (id !== look) await stage.rehearse(id, free).catch(() => {})
+  }
+  rehearsing = false
+}
+
+function rehearseSoon(): void {
+  clearTimeout(rehearseTimer)
+  rehearseTimer = window.setTimeout(() => void rehearse(), REST_MS)
+}
+
+document.addEventListener('visibilitychange', () => (returning = true))
 
 ui.setLook(look, false)
 const code = location.pathname.slice(1)
 ui.showMenu()
+warmUp()
+requestAnimationFrame(frame)
 ui.ready()
+running = true
+clearTimeout(lostTimer)
+rehearseSoon()
 if (ROOM_CODE.test(code)) play({ room: code.toUpperCase() })
 
 // a small window into the game for automated checks

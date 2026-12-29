@@ -23,15 +23,38 @@ export const BRIGHTEST: Record<Look['place'], number> = { arctic: 0.6, room: 0.6
 /** lamps make the room very yellow. a camera would correct that, and so do we */
 const BALANCE: Record<Look['place'], [number, number, number]> = { arctic: [1, 1, 1.02], room: [0.77, 0.97, 1.6], bar: [0.95, 0.92, 1.05] }
 
+/** the size of the light is part of every shader, so one size for all looks saves building most of them again */
+const LIGHT_WIDTH = 1024
+
 const ready = new Map<Look['place'], Promise<Surroundings>>()
 
 export function loadSurroundings(renderer: WebGLRenderer, place: Look['place']): Promise<Surroundings> {
   let loading = ready.get(place)
   if (!loading) {
-    loading = new TextureLoader().loadAsync(FILES[place]).then((packed) => unpack(renderer, packed, BALANCE[place]))
+    loading = new TextureLoader().loadAsync(FILES[place]).then(async (packed) => {
+      // unpacked beside the page. otherwise that happens when it is first drawn, and the game stands still
+      await (packed.image as HTMLImageElement).decode()
+      return unpack(renderer, packed, BALANCE[place])
+    })
     ready.set(place, loading)
+    // a failed download may be tried again
+    loading.catch(() => ready.delete(place))
   }
   return loading
+}
+
+/** kept, because its shaders would have to be built again for each look */
+let generator: PMREMGenerator | null = null
+
+/** the graphics chip has forgotten everything it was given */
+export function forgetSurroundings(): void {
+  ready.clear()
+  generator = null
+}
+
+/** put the file in the browser's cache. unpacked it would take a lot of memory, perhaps for nothing */
+export async function fetchSurroundings(place: Look['place']): Promise<void> {
+  await (await fetch(FILES[place])).arrayBuffer()
 }
 
 function unpack(renderer: WebGLRenderer, packed: Texture, balance: [number, number, number]): Surroundings {
@@ -39,10 +62,12 @@ function unpack(renderer: WebGLRenderer, packed: Texture, balance: [number, numb
   packed.generateMipmaps = false
   packed.minFilter = LinearFilter
   const { width, height } = packed.image as HTMLImageElement
-  const target = new WebGLRenderTarget(width, height, {
+  const sheet = (width: number, height: number): WebGLRenderTarget => new WebGLRenderTarget(width, height, {
     type: HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: LinearFilter, wrapS: RepeatWrapping,
     colorSpace: LinearSRGBColorSpace,
   })
+  const target = sheet(width, height)
+  const small = sheet(LIGHT_WIDTH, LIGHT_WIDTH / 2)
   const material = new ShaderMaterial({
     uniforms: { packed: { value: packed }, balance: { value: new Vector3(...balance) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -55,17 +80,19 @@ function unpack(renderer: WebGLRenderer, packed: Texture, balance: [number, numb
   quad.frustumCulled = false
   scene.add(quad)
   const before = renderer.getRenderTarget()
-  renderer.setRenderTarget(target)
-  renderer.render(scene, new OrthographicCamera(-1, 1, 1, -1, 0, 1))
+  for (const each of [target, small]) {
+    renderer.setRenderTarget(each)
+    renderer.render(scene, new OrthographicCamera(-1, 1, 1, -1, 0, 1))
+  }
   renderer.setRenderTarget(before)
   packed.dispose()
   material.dispose()
   quad.geometry.dispose()
 
   const picture = target.texture
-  picture.mapping = EquirectangularReflectionMapping
-  const generator = new PMREMGenerator(renderer)
-  const light = generator.fromEquirectangular(picture).texture
-  generator.dispose()
+  picture.mapping = small.texture.mapping = EquirectangularReflectionMapping
+  generator ??= new PMREMGenerator(renderer)
+  const light = generator.fromEquirectangular(small.texture).texture
+  small.dispose()
   return { picture, light }
 }
