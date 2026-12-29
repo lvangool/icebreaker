@@ -1,0 +1,55 @@
+# icebreaker — a 3d game for two, on one screen or on two devices.
+#
+# shepherd builds the image from the repo's Dockerfile (its tests are the gate), pushes it to the
+# registry, materializes this folder into <instance-dir>/deploy/ and runs it there with the
+# gitignored .env beside it. IMAGE_TAG is machine-written into .env.auto.
+#
+#   icebreaker           — the game server on :8080. also published on the home network at ${LAN_PORT}.
+#   icebreaker-tailscale — its own tailnet node (${TS_HOSTNAME}.<tailnet>.ts.net), which terminates
+#                          TLS on :443 and proxies to the game. TS_FUNNEL decides whether the public
+#                          internet can reach it.
+#
+# games live in memory only: a restart ends them. $DATA_ROOT/tailscale holds the node identity.
+
+name: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}
+
+services:
+  icebreaker:
+    image: ${IMAGE_REPO:?set IMAGE_REPO in .env}:${IMAGE_TAG:?IMAGE_TAG is written to .env.auto by shepherd}
+    restart: unless-stopped
+    user: ${PUID:?set PUID in .env}:${PGID:?set PGID in .env}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    # every room runs a physics simulation, so this also caps what a flood of rooms can cost the host
+    cpus: ${CPU_LIMIT:-1.5}
+    mem_limit: 512m
+    environment:
+      - MAX_ROOMS=${MAX_ROOMS:-12}
+      - TZ=${TZ:-UTC}
+    ports:
+      - ${LAN_PORT:?set LAN_PORT in .env}:8080
+    networks: [icebreaker-net]
+
+  icebreaker-tailscale:
+    image: tailscale/tailscale:latest
+    restart: unless-stopped
+    # shepherd refreshes this sidecar in place when the upstream image moves
+    labels:
+      shepherd.auto-update: "true"
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:?set TS_AUTHKEY in .env}
+      - TS_HOSTNAME=${TS_HOSTNAME:?set TS_HOSTNAME in .env}
+      - TS_USERSPACE=true            # proxy-only node: no /dev/net/tun, no NET_ADMIN
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      - ${DATA_ROOT:?set DATA_ROOT in .env}/tailscale:/var/lib/tailscale
+      # rendered by shepherd from TS_FUNNEL (true keeps AllowFunnel)
+      - ./tailscale.json:/config/serve.json:ro
+    depends_on: [icebreaker]
+    networks: [icebreaker-net]
+
+networks:
+  icebreaker-net:
+    driver: bridge

@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8" /><title>sounds</title>
+<script type="module">
+import { Sound } from '/src/client/sound.ts'
+const cases = {
+  'ice tap': ['ice', (s) => s.hit(0.15, 0, 0)], 'ice hard': ['ice', (s) => s.hit(1, 0.2, 0)], 'ice worn': ['ice', (s) => s.hit(0.7, 0.9, 0)],
+  'plastic tap': ['plastic', (s) => s.hit(0.15, 0, 0)], 'plastic hard': ['plastic', (s) => s.hit(1, 0, 0)],
+  'on table': ['ice', (s) => s.land('ground', 1.5, 0)], 'on block': ['ice', (s) => s.land('block', 1, 0)], splash: ['arctic', (s) => s.land('splash', 1.5, 0)],
+  tick: ['ice', (s) => s.tick(600, 0)], swing: ['ice', (s) => s.swing(1)], creak: ['ice', (s) => s.creak(1, 0)], collapse: ['ice', (s) => s.collapse()],
+  call: ['ice', (s) => s.bird('call', 0.8)], alarm: ['ice', (s) => s.bird('alarm', 1)], squeak: ['ice', (s) => s.bird('squeak', 0.7)], flap: ['ice', (s) => s.bird('flap', 0.6)],
+  shake: ['ice', (s) => s.bird('shake', 0.5)], step: ['ice', (s) => s.bird('step', 0.4)], turn: ['ice', (s) => s.turn(0)], win: ['ice', (s) => s.finish(true)],
+  weather: ['arctic', () => {}],
+}
+for (const [name, [look, make]] of Object.entries(cases)) {
+  const context = new OfflineAudioContext(2, 48000 * 3, 48000)
+  const sound = new Sound(); sound.setLook(look); sound.start(context); make(sound)
+  const data = (await context.startRendering()).getChannelData(0)
+  let peak = 0, at = 0, energy = 0, cross = 0, bad = 0
+  data.forEach((v, i) => { if (!Number.isFinite(v)) bad++; if (Math.abs(v) > peak) { peak = Math.abs(v); at = i } })
+  let last = 0; data.forEach((v, i) => { if (Math.abs(v) > peak * 0.05) last = i })
+  for (let i = 0; i <= last; i++) { energy += data[i] ** 2; if (i && data[i] > 0 !== data[i - 1] > 0) cross++ }
+  const loud = 20 * Math.log10(Math.sqrt(energy / (last + 1)) || 1e-9)
+  console.log(name.padEnd(13), 'peak', peak.toFixed(3), ' average', loud.toFixed(0), 'dB  lasts', (last / 48).toFixed(0).padStart(5), 'ms  pitch about', Math.round((cross / 2 / (last + 1)) * 48000), 'Hz', bad ? `BAD ${bad}` : '')
+}
+document.title = 'done'
+</script>

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.log
+.engram/
+.claude/
+
+# host-specific, never committed
+.env
+.env.auto
+.deploy-state
+.image-digests
+CLAUDE.local.md
+# the hand-over note this was built from. it names people and machines
+BRIEF.md

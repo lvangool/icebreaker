@@ -1,0 +1,10 @@
+.claude
+deploy
+dist
+docs
+.engram
+.env*
+.git
+*.md
+node_modules
+BRIEF.md

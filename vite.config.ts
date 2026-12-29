@@ -1,0 +1,8 @@
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  build: { outDir: 'dist/client', target: 'es2022', chunkSizeWarningLimit: 4000 },
+  worker: { format: 'es' },
+  server: { host: true, proxy: { '/play': { target: `http://localhost:${process.env.GAME_PORT ?? 8080}`, ws: true } } },
+  test: { include: ['tests/**/*.test.ts'] },
+})

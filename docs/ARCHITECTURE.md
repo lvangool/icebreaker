@@ -1,0 +1,57 @@
+# How icebreaker works
+
+## One truth, two places it can run
+
+`Session` (`src/shared/session.ts`) runs one game: the rules in `Game`, the physics in `Sheet`. It sends
+**snapshots** (where every block is, up to 60 times a second while something moves), **events** (swing,
+hit, gone) and the **state** (whose turn, who lost).
+
+- **One screen:** the session runs in a web worker, so the physics cannot slow the picture down.
+- **Two devices:** it runs on the server, in a `Room` with a four letter code. Each player holds a secret
+  token, so somebody whose phone locked comes back to their own seat. Others with the link watch.
+
+The page cannot tell the two apart (`src/client/play/link.ts`). It shows everything slightly late on one
+steady clock (`playback.ts`), so an uneven connection does not show as uneven movement.
+
+## The sheet
+
+General physics engines do not hold a sheet that hangs on side friction alone: it creeps, and then it
+falls. `src/shared/sheet.ts` is a small solver made for this one job. Each joint between two blocks is a
+set of small contacts, and each contact is a spring across the joint plus one along it that **remembers**
+how far it was stretched. It slips when it carries more than friction allows. The frame's fingers are
+springs too, and their squeeze is what keeps the sheet up. Some blocks always sit looser than others.
+
+Blocks sink with each hit, tilt beside gaps and take others with them because of these forces. There is no
+rule for it. The tests take out each of the 496 pairs of blocks and check that the same others fall as in the
+paper model from the research (`src/shared/support.ts`, which only the tests use).
+
+The real weight, friction and squeeze of the toy are not published, so `DEFAULT_TUNING` is chosen to make
+play feel right (several taps per block, about ten safe turns) and is not a measurement.
+
+The turn passes only when the sheet has come to rest (or after six seconds), so a penguin that falls a moment later still counts
+for the player whose hit caused it.
+
+## What only the page knows
+
+- **Chipping** (`render/damage.ts`, `render/ice.ts`): a hit cuts small hollows out of the block. The ice
+  shader follows each sight line through the block and around these hollows, so chipped corners are really
+  gone. The cuts are worked out from the hit event, so both players see the same damage. Plastic only
+  gets scuffed.
+- **Fallen pieces** (`debris.ts`): once a block has left the sheet it no longer matters to the rules, so
+  Rapier lets it tumble, pile up or float.
+- **The penguin** (`render/penguin.ts`): springs on a skeleton of twelve bones. What it stands on moves
+  it, the mallets draw its eye, and between turns it has habits of its own.
+- **Sound** (`sound.ts`): made on the spot, no recordings. Worn ice sounds duller than fresh ice.
+
+Each player picks their own look, since the look changes nothing in the game.
+
+## Picture quality
+
+`render/quality.ts` watches the time between frames and steps down through three qualities and then the
+resolution, and back up when there is room. Ice is by far the most work, then the soft shadows.
+
+## Known limits
+
+- Somebody who reconnects in the middle of a round sees the right blocks missing, but not the earlier
+  chipping, nor the pieces that already lay below.
+- Games live in memory. A restart of the server ends them.
