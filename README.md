@@ -65,7 +65,8 @@ npm run dev:server   # the game server, needed only for games on two devices
 npm run check        # type check and all tests
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the game works. `deploy/` holds the author's own Docker
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the game works, and [docs/BRIEF.md](docs/BRIEF.md) shows
+the prompts it was built from. `deploy/` holds the author's own Docker
 Compose setup, which you do not need.
 
 ## Licence

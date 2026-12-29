@@ -20,7 +20,7 @@ tools/               make-*.ts regenerate the assets; build-server.ts finishes a
 tests/               vitest. pairs-1..4 check the physics against the paper model
 dev/                 bench and sound pages for the dev server. never part of a build
 deploy/              committed deploy stack (compose, tailscale.json, .env.example)
-docs/                ARCHITECTURE.md, CREDITS.md, research/ (the real game: rules, parts, physics)
+docs/                ARCHITECTURE.md, BRIEF.md (the prompts), CREDITS.md, research/ (the real game: rules, parts, physics)
 ```
 
 ## Rules

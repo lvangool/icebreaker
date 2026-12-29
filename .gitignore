@@ -10,8 +10,8 @@ dist/
 .deploy-state
 .image-digests
 CLAUDE.local.md
-# the hand-over note this was built from. it names people and machines
-BRIEF.md
+# the hand-over note this was built from. it names people and machines. docs/BRIEF.md is the version to share
+/BRIEF.md
 
 # reports of single test runs
 .vitest/
