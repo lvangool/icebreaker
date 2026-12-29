@@ -171,6 +171,16 @@ export class Sound {
       case 'step':
         this.hiss({ from: 1500, to: 700, q: 1.2, attack: 0.002, seconds: 0.012, loud: 0.3 * Math.min(1, strength) })
         return
+      case 'mutter':
+        // here the strength is how many seconds it talks: a rough syllable every so often, never two alike
+        for (let when = 0.03; when < strength - 0.1; when += 0.1 + Math.random() * 0.11) {
+          const pitch = 300 + Math.random() * 190
+          this.voice({
+            type: 'sawtooth', from: pitch, to: pitch * (0.78 + Math.random() * 0.4), seconds: 0.05 + Math.random() * 0.07, loud: 0.05,
+            filter: 900 + Math.random() * 1100, q: 4, rasp: 38 + Math.random() * 20, delay: when,
+          })
+        }
+        return
       case 'splash':
         this.splash(1, 0)
     }

@@ -1,3 +1,4 @@
+import { dealCards, milder, type Night } from './after-dark.ts'
 import { blockAt, BLOCKS, LARGE, PITCH } from './layout.ts'
 import { clamp } from './maths.ts'
 import { DEFAULT_NAMES, other, type GameEvent, type GameState, type Seat } from './protocol.ts'
@@ -28,6 +29,9 @@ export class Game {
     names: [...DEFAULT_NAMES],
     connected: [false, false],
     ready: [false, false],
+    agreed: ['off', 'off'],
+    night: 'off',
+    cards: [],
   }
 
   sheet: Sheet
@@ -40,6 +44,8 @@ export class Game {
   private readyAt = 0
   private landedAt: number | null = null
   private power = 0
+  /** one card a turn is enough */
+  private cardPlayed = false
 
   constructor(nextSeed: () => number, tuning: Partial<SheetTuning> = {}) {
     this.nextSeed = nextSeed
@@ -58,10 +64,38 @@ export class Game {
     state.turn = first ?? state.loser ?? 0
     state.phase = 'playing'
     state.committed = -1
+    this.cardPlayed = false
     state.loser = null
     state.round++
     state.cleared = [0, 0]
     state.ready = [false, false]
+    this.deal()
+  }
+
+  /** what a player wants to see. nobody ever gets more than both agreed to */
+  agree(seats: Seat[], level: Night): void {
+    const { state } = this
+    for (const seat of seats) state.agreed[seat] = level
+    const night = milder(...state.agreed)
+    if (night === state.night) return
+    state.night = night
+    this.deal()
+  }
+
+  private deal(): void {
+    const { state } = this
+    state.cards = state.phase === 'waiting' ? [] : dealCards(state.night, this.nextSeed(), this.sheet.present)
+  }
+
+  /** the block is out of the ice, and its card with it. only the first of a turn counts: a collapse should not take all night */
+  playCard(block: number): void {
+    const { state } = this
+    const dealt = state.cards.find((card) => card.block === block)
+    if (!dealt) return
+    state.cards = state.cards.filter((card) => card !== dealt)
+    if (this.cardPlayed) return
+    this.cardPlayed = true
+    this.events.push({ type: 'card', at: this.clock, seat: state.turn, card: dealt.card })
   }
 
   /** which block a player may hit from this point, or -1 */
@@ -136,7 +170,10 @@ export class Game {
         velocity: [sheet.velocity[i * 3]!, sheet.velocity[i * 3 + 1]!, sheet.velocity[i * 3 + 2]!],
         spin: [sheet.spin[i * 3]!, sheet.spin[i * 3 + 1]!, sheet.spin[i * 3 + 2]!],
       })
-      if (state.phase === 'playing' && i !== LARGE) state.cleared[state.turn]++
+      if (state.phase === 'playing' && i !== LARGE) {
+        state.cleared[state.turn]++
+        this.playCard(i)
+      }
     }
   }
 
@@ -155,6 +192,7 @@ export class Game {
       state.committed = -1
       state.turn = other(state.turn)
       this.landedAt = null
+      this.cardPlayed = false
     }
   }
 }

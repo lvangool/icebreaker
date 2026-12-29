@@ -35,6 +35,23 @@ export function repairAll(): void {
   damageTexture.needsUpdate = true
 }
 
+export interface Damage {
+  cuts: Cut[][]
+  worn: Float32Array
+}
+
+/** a copy, because later hits deepen the cuts that are there */
+export const saveDamage = (): Damage => ({ cuts: cuts.map((list) => list.map((cut) => ({ ...cut }))), worn: worn.slice() })
+
+export function restoreDamage(saved: Damage): void {
+  repairAll()
+  worn.set(saved.worn)
+  saved.cuts.forEach((list, block) => {
+    cuts[block]!.push(...list.map((cut) => ({ ...cut })))
+    write(block)
+  })
+}
+
 /** 0 for a perfect block, towards 1 for one that has been hammered to bits */
 export const wear = (block: number): number => worn[block]!
 

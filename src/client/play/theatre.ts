@@ -1,11 +1,11 @@
 import { Color, Quaternion, Vector3 } from 'three'
 import { BLOCK_HEIGHT, blockAt, BLOCKS, BODY_COUNT, FRAME_HEIGHT, HALF_OPENING, LARGE, SHEET_Y, SMALL_COUNT } from '../../shared/layout.ts'
-import { smooth } from '../../shared/maths.ts'
+import type { DealtCard, Night } from '../../shared/after-dark.ts'
 import { type GameEvent, other, type Seat } from '../../shared/protocol.ts'
 import { BIRD, Debris, type Ground, type Impact } from '../debris.ts'
 import { ripple } from '../render/arctic.ts'
 import { createSnowfall, type Floor, Powder, Splinters, spread } from '../render/chips.ts'
-import { wear } from '../render/damage.ts'
+import { type Damage, restoreDamage, saveDamage, wear } from '../render/damage.ts'
 import { RIM_HALF, RIM_TOP } from '../render/frame.ts'
 import { world } from '../render/ice.ts'
 import type { LookId } from '../render/looks.ts'
@@ -17,21 +17,38 @@ import { cover } from '../render/surface.ts'
 import type { Sound } from '../sound.ts'
 import type { CameraRig } from './camera.ts'
 import { Hand } from './hand.ts'
-import type { Playback } from './playback.ts'
+import { Patter } from './patter.ts'
+import { type Film, slowMotion } from './film.ts'
 
 // puts the game on stage: turns snapshots and events into movement, flying ice, sound and a worried penguin.
 
 export const SEAT_COLOR = [new Color(0.16, 0.85, 0.42), new Color(0.62, 0.3, 1)] as const
-const SLOWEST = 0.24
 const SLOW_SECONDS = 1.25
 const LEVEL = new Quaternion()
+
+interface Lying {
+  index: number
+  position: Vector3
+  rotation: Quaternion
+}
+
+/** what a hit changes for good. loose chips are not kept: a replay starts on clean ice */
+interface Scene {
+  damage: Damage
+  gone: Uint8Array
+  lying: Lying[]
+}
 
 export class Theatre {
   readonly stage: Stage
   readonly hands: [Hand, Hand]
   readonly marker = new Marker()
   readonly penguin: Penguin
-  playback: Playback | null = null
+  private readonly patter = new Patter()
+  /** the penguin says something */
+  onSay: (text: string, seconds: number) => void = () => {}
+  /** the live game, or a replay of its last moments */
+  playback: Film | null = null
 
   private readonly debris: Debris
   private readonly sound: Sound
@@ -39,11 +56,16 @@ export class Theatre {
   private readonly splinters = new Splinters()
   private readonly powder = new Powder()
   private readonly snowfall = createSnowfall(world.time)
+  private standing = SMALL_COUNT
+  private wasRecovered = false
+  /** how things were just before the last swing */
+  private beforeSwing: Scene | null = null
   private readonly gone = new Uint8Array(BODY_COUNT)
   private readonly position = Array.from({ length: BODY_COUNT }, () => new Vector3())
   private readonly rotation = Array.from({ length: BODY_COUNT }, () => new Quaternion())
   private readonly footing = { position: new Vector3(), rotation: new Quaternion() }
   private readonly bird = new Vector3()
+  private readonly head = new Vector3()
   private slowFor = 0
   private lastCreak = 0
   private clock = 0
@@ -63,6 +85,10 @@ export class Theatre {
     stage.scene.add(penguin.model.group, this.splinters.group, this.powder.points, this.snowfall, this.marker.mesh)
     debris.onImpact = (impact) => this.land(impact)
     penguin.onSound = (name, strength) => sound.bird(name, strength)
+    this.patter.onSay = (text, seconds) => {
+      penguin.talk(seconds)
+      this.onSay(text, seconds)
+    }
     this.splinters.onTick = (speed, x) => sound.tick(speed, x)
     penguin.sights = [vector(), vector(), stage.camera.position]
     stage.coat()
@@ -79,6 +105,8 @@ export class Theatre {
     this.sound.setLook(id)
     const arctic = id === 'arctic'
     this.snowfall.visible = arctic
+    this.penguin.hungover = id === 'bar'
+    this.penguin.model.setTie(id === 'bar')
     this.splinters.afloat = arctic
     if (!this.icy) this.splinters.clear()
     this.moveGround(this.ground)
@@ -99,6 +127,28 @@ export class Theatre {
     this.stage.blocks.freshen(seed)
     this.penguin.reset()
     this.slowFor = 0
+    this.beforeSwing = null
+    this.patter.silent = false
+  }
+
+  /** put everything back to how it was before the last swing, to show it again. false when that is not known */
+  rewind(): boolean {
+    const { beforeSwing } = this
+    if (!beforeSwing) return false
+    this.gone.set(beforeSwing.gone)
+    restoreDamage(beforeSwing.damage)
+    this.debris.reset(this.ground)
+    for (const { index, position, rotation } of beforeSwing.lying) this.debris.drop(index, position, rotation, vector(), vector())
+    this.splinters.clear()
+    this.penguin.reset()
+    this.slowFor = 0
+    // until the next round: it gets up once more after the replay, and has complained about that already
+    this.patter.silent = true
+    return true
+  }
+
+  private get replaying(): boolean {
+    return this.playback !== null && this.playback.pace !== null
   }
 
   private get ground(): Ground {
@@ -107,11 +157,7 @@ export class Theatre {
 
   /** the same pieces on a different floor: let them drop a little onto the new one */
   private moveGround(ground: Ground): void {
-    const lying = [...this.debris.pieces.values()].map((piece) => {
-      const [position, rotation] = [new Vector3(), new Quaternion()]
-      this.debris.place(piece, position, rotation)
-      return { index: piece.index, position, rotation }
-    })
+    const lying = this.lying()
     this.debris.reset(ground)
     for (const { index, position, rotation } of lying) {
       const y = ground === 'water' ? -6 : Math.max(position.y, 0) + 22
@@ -125,6 +171,21 @@ export class Theatre {
     }
   }
 
+  private lying(): Lying[] {
+    return [...this.debris.pieces.values()].map((piece) => {
+      const [position, rotation] = [new Vector3(), new Quaternion()]
+      this.debris.place(piece, position, rotation)
+      return { index: piece.index, position, rotation }
+    })
+  }
+
+  /** the 18+ part of a game: how the penguin talks, and which blocks hold a card */
+  showNight(night: Night, cards: DealtCard[]): void {
+    this.patter.setNight(night)
+    // an unsigned number, because the last block uses the highest of the 32 bits
+    world.cards.value = night === 'off' ? 0 : cards.reduce((bits, { block }) => bits | (1 << block), 0) >>> 0
+  }
+
   isStanding(block: number): boolean {
     return block >= 0 && !this.gone[block] && (this.playback?.isPresent(block) ?? true)
   }
@@ -136,6 +197,7 @@ export class Theatre {
   onEvent(event: GameEvent): void {
     switch (event.type) {
       case 'swing':
+        if (!this.replaying) this.beforeSwing = { damage: saveDamage(), gone: this.gone.slice(), lying: this.lying() }
         this.hands[event.seat].strike(event)
         this.sound.swing(event.power)
         return
@@ -144,6 +206,9 @@ export class Theatre {
         return
       case 'gone':
         this.drop(event)
+        return
+      case 'card':
+        this.patter.card()
     }
   }
 
@@ -160,6 +225,7 @@ export class Theatre {
       this.powder.puff(SPOT.set(x, position.y + BLOCK_HEIGHT / 2 + 1, z), strength)
     }
     this.penguin.jolt(strength, x, z)
+    this.patter.hit(strength)
     this.rig.shake(strength * 0.55)
   }
 
@@ -173,6 +239,8 @@ export class Theatre {
     if (this.icy) this.powder.puff(SPOT.copy(position), 0.25)
     if (i !== LARGE) {
       this.sound.crackle(0.5, position.x / 260)
+      // they were counted before this block went
+      this.patter.drop(this.standing - 1)
       return
     }
     // the moment everything was about: let it last
@@ -181,8 +249,9 @@ export class Theatre {
     const lean = new Vector3(spread(0.003), 0, spread(0.003)).applyQuaternion(rotation)
     this.debris.drop(BIRD, up.add(position), rotation, velocity, spin.clone().multiplyScalar(0.5).add(lean))
     this.penguin.startFalling()
-    this.slowFor = SLOW_SECONDS
-    this.rig.setView('fall')
+    this.patter.fall()
+    if (!this.replaying) this.slowFor = SLOW_SECONDS
+    this.rig.setView(this.replaying ? 'replay-fall' : 'fall')
   }
 
   private land({ kind, index, position, strength }: Impact): void {
@@ -206,8 +275,9 @@ export class Theatre {
   /** `dt` in real seconds. returns how much time passed in the game's own world */
   update(dt: number, active: Seat | null): number {
     this.slowFor = Math.max(0, this.slowFor - dt)
-    const tempo = this.slowFor > 0 ? SLOWEST + (1 - SLOWEST) * smooth(Math.max(0, 1 - this.slowFor / 0.45)) : 1
-    if (this.playback) this.playback.rate = tempo
+    const slowed = this.slowFor > 0 ? slowMotion(1 - this.slowFor / 0.45) : 1
+    if (this.playback) this.playback.rate = slowed
+    const tempo = this.playback?.pace ?? slowed
     const step = dt * tempo
     this.clock += step
 
@@ -221,12 +291,19 @@ export class Theatre {
     this.splinters.update(step, this.floor)
     this.powder.update(step)
     this.movePenguin(step, active)
+    this.patter.update(dt, active !== null, this.penguin.doomed)
     return step
   }
 
   /** where the penguin is, for the camera */
   get birdPlace(): Vector3 {
     return this.bird.copy(this.footing.position)
+  }
+
+  /** just over its head, for the words it says */
+  get birdHead(): Vector3 {
+    this.penguin.model.bones.head.getWorldPosition(this.head)
+    return this.head.setY(this.head.y + 13)
   }
 
   private placeSheet(dt: number): void {
@@ -247,6 +324,7 @@ export class Theatre {
         if (i < SMALL_COUNT) standing++
       } else if (!this.debris.pieces.has(i)) this.stage.blocks.hide(i)
     }
+    this.standing = standing
     cover.value += (standing / SMALL_COUNT - cover.value) * Math.min(1, dt * 6)
     if (slid > 0.16 && this.clock - this.lastCreak > 0.11) {
       this.lastCreak = this.clock
@@ -274,6 +352,10 @@ export class Theatre {
     penguin.sights[1]!.set(far.face.x, far.face.y + 25, far.face.z)
     penguin.threat = active !== null && near.aim ? near.aim.raise : 0
     penguin.update(dt, footing)
+    // time to complain: back on its feet, or paddling about
+    const recovered = penguin.mode === 'landed' || (penguin.mode === 'swimming' && penguin.sinceChange > 1.5)
+    if (recovered && !this.wasRecovered) this.patter.landed()
+    this.wasRecovered = recovered
   }
 
   /** what a splinter at (x, z) would land on */

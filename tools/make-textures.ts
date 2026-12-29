@@ -62,5 +62,6 @@ async function packSurface(name: string, maps: string[], size: number, quality: 
 
 await packPanorama('horn-koppe_snow', '2k', 88)
 await packPanorama('lythwood_room', '1k', 88)
+await packPanorama('warm_bar', '2k', 86)
 await packSurface('wood_table_worn', ['diff', 'nor_gl', 'arm'], 2048, 82)
 await packSurface('snow_02', ['diff', 'nor_gl', 'arm'], 1024, 80)

@@ -21,6 +21,10 @@ set of small contacts, and each contact is a spring across the joint plus one al
 how far it was stretched. It slips when it carries more than friction allows. The frame's fingers are
 springs too, and their squeeze is what keeps the sheet up. Some blocks always sit looser than others.
 
+No two hits are quite the same: `hitSpread` and `aimSpread` vary the speed and the spot of each hit a
+little. The chance sits there and not in the grip of the blocks on purpose. With much more variety in the
+grip (`frictionSpread`), thin strips of ice that should hold the penguin start to drop it.
+
 Blocks sink with each hit, tilt beside gaps and take others with them because of these forces. There is no
 rule for it. The tests take out each of the 496 pairs of blocks and check that the same others fall as in the
 paper model from the research (`src/shared/support.ts`, which only the tests use).
@@ -41,9 +45,25 @@ for the player whose hit caused it.
   Rapier lets it tumble, pile up or float.
 - **The penguin** (`render/penguin.ts`): springs on a skeleton of twelve bones. What it stands on moves
   it, the mallets draw its eye, and between turns it has habits of its own.
+- **The replay** (`play/replay.ts`): `Playback` keeps the snapshots and events since the last swing. Once the
+  penguin is down, `Theatre.rewind` puts the ice, the chips in it and the fallen pieces back to how they were
+  before that swing, and the same events run again in slow motion. The live game waits meanwhile. Anybody who
+  missed part of the hit, or asked their device for less movement, goes straight to the result.
 - **Sound** (`sound.ts`): made on the spot, no recordings. Worn ice sounds duller than fresh ice.
 
 Each player picks their own look, since the look changes nothing in the game.
+
+## The 18+ part
+
+- **Consent** comes in two steps. A screen shows nothing of it until somebody there says that everyone is 18
+  or older (`play/pass.ts`, kept for that browser tab only). A game only turns it on when both players ask for
+  it, at the milder of their two levels, and either of them can end it (`Game.agree`). Somebody who watches
+  has to pass the age check as well.
+- **Cards** (`src/shared/after-dark.ts`): the game deals them to small blocks and plays at most one per turn.
+  The ice shader draws them inside the block, so the ice bends and clouds them.
+- **The penguin's lines** (`play/patter.ts`) are chosen by each page for itself, so two screens show different
+  ones.
+- It is words only. Nothing in it is drawn, and it should stay that way.
 
 ## Picture quality
 
@@ -55,3 +75,5 @@ resolution, and back up when there is room. Ice is by far the most work, then th
 - Somebody who reconnects in the middle of a round sees the right blocks missing, but not the earlier
   chipping, nor the pieces that already lay below.
 - Games live in memory. A restart of the server ends them.
+- A full server drops the game that everybody left the longest ago. Games with somebody in them are never
+  dropped, so a visitor who keeps enough connections open can still fill it.

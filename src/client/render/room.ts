@@ -11,8 +11,18 @@ const THICKNESS = 34
 /** width of the scanned piece of wood, in mm */
 const TILE = 620
 
-/** a heavy, well used wooden table with a coat of varnish */
-export function createTable(): Group {
+interface Finish {
+  /** what the wood is multiplied with */
+  tint: [number, number, number]
+  varnish: number
+  /** how rough the varnish is: near 0 it looks wet */
+  wet: number
+}
+
+const WELL_USED: Finish = { tint: [1.25, 1.12, 1], varnish: 0.45, wet: 0.28 }
+
+/** a heavy wooden table, or with another finish the counter of a bar */
+export function createTable(finish = WELL_USED): Group {
   const top = softBox(WIDTH, THICKNESS, DEPTH, 7)
   top.translate(0, -THICKNESS / 2, 0)
   const p = top.getAttribute('position')
@@ -26,9 +36,9 @@ export function createTable(): Group {
   const arm = loadMap(armMap)
   const wood = new MeshPhysicalMaterial({
     map: loadMap(colorMap, true), normalMap: loadMap(normalMap), normalScale: new Vector2(0.55, 0.55),
-    roughnessMap: arm, roughness: 0.92, clearcoat: 0.45, clearcoatRoughness: 0.28,
+    roughnessMap: arm, roughness: 0.92, clearcoat: finish.varnish, clearcoatRoughness: finish.wet,
   })
-  wood.color.setRGB(1.25, 1.12, 1)
+  wood.color.setRGB(...finish.tint)
   const table = new Group()
   const mesh = new Mesh(top, sheltered(wood, 'wood'))
   mesh.receiveShadow = true

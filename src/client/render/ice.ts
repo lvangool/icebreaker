@@ -14,6 +14,8 @@ export const world = {
   /** height of the table or the water, where a ray through the ice ends */
   groundY: { value: 0 },
   groundColor: { value: new Color(0.1, 0.06, 0.03) },
+  /** a bit for every small block that has a playing card frozen in it */
+  cards: { value: 0 },
   time: { value: 0 },
 }
 
@@ -66,6 +68,7 @@ const FRAGMENT_PARS = /* glsl */ `
   uniform float uCracks;
   uniform float uGroundY;
   uniform vec3 uGroundColor;
+  uniform uint uCards;
   varying vec3 vLocal;
   varying vec3 vLocalEye;
   varying mat3 vTurn;
@@ -167,6 +170,25 @@ const FRAGMENT_PARS = /* glsl */ `
     return t.z;
   }
 
+  /** the back of a playing card that froze at an angle. how far along the ray it is, or -1 */
+  float meetCard(vec3 from, vec3 ray, float far, out vec3 paint) {
+    paint = vec3(0.0);
+    if (vBlock > 31 || ((uCards >> uint(vBlock)) & 1u) == 0u) return -1.0;
+    float turn = vSeed.x * 6.2831853;
+    vec3 up = normalize(vec3(0.3 * (vSeed.y - 0.5), 1.0, 0.3 * (vSeed.z - 0.5)));
+    float t = (dot(up, vec3(0.0, 1.0, 0.0) - from)) / dot(ray, up);
+    if (t < 0.0 || t > far) return -1.0;
+    vec3 p = from + ray * t;
+    vec2 at = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p.xz;
+    vec2 inside = vec2(7.6, 10.6) - abs(at);
+    if (min(inside.x, inside.y) < 0.0) return -1.0;
+    vec2 lattice = abs(fract(vec2(at.x + at.y, at.x - at.y) * 0.32) - 0.5);
+    float line = smoothstep(0.13, 0.03, min(lattice.x, lattice.y));
+    paint = mix(vec3(0.62, 0.012, 0.035), vec3(0.9, 0.5, 0.4), line * 0.75);
+    paint = mix(vec3(0.92, 0.88, 0.8), paint, smoothstep(1.0, 1.3, min(inside.x, inside.y)));
+    return t;
+  }
+
   vec3 sky(vec3 ray, float blur) {
     #ifdef USE_ENVMAP
       return textureLod(envMap, envMapRotation * ray, roughnessToMip(blur)).rgb * envMapIntensity;
@@ -202,6 +224,9 @@ const FRAGMENT_PARS = /* glsl */ `
     for (int bounce = 0; bounce < 4; bounce++) {
       vec3 wall;
       float far = leave(at, ray, wall);
+      vec3 paint;
+      float card = meetCard(at, ray, far, paint);
+      if (card >= 0.0) far = card;
 
       if (bounce < 2) {
         // cloud gathers in the middle, where the water froze last and trapped its air
@@ -249,6 +274,11 @@ const FRAGMENT_PARS = /* glsl */ `
       }
 
       clear *= exp(-uAbsorb * far);
+      if (card >= 0.0) {
+        found += clear * paint * (light * 1.15 + 0.05);
+        opaque = 1.0;
+        break;
+      }
       at += ray * far;
       vec3 out_ = refract(ray, -wall, ICE);
       if (dot(out_, out_) < 0.01) {
@@ -351,6 +381,7 @@ export function createIceMaterial(half: Vector3, look: IceLook, steps: number, f
       uCracks: material.look.cracks,
       uGroundY: world.groundY,
       uGroundColor: world.groundColor,
+      uCards: world.cards,
     })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)

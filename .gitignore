@@ -12,3 +12,6 @@ dist/
 CLAUDE.local.md
 # the hand-over note this was built from. it names people and machines
 BRIEF.md
+
+# reports of single test runs
+.vitest/

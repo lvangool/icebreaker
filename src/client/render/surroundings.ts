@@ -5,9 +5,10 @@ import {
 } from 'three'
 import arctic from '../assets/horn-koppe_snow.webp'
 import room from '../assets/lythwood_room.webp'
+import bar from '../assets/warm_bar.webp'
 import type { Look } from './looks.ts'
 
-// real places, captured as light: a snow field and a living room. each lights the whole scene and is what
+// real places, captured as light: a snow field, a living room and a pub at night. each lights the whole scene and is what
 // ice and plastic reflect. they are stored squeezed into ordinary images, see tools/make-textures.ts.
 
 export interface Surroundings {
@@ -15,12 +16,12 @@ export interface Surroundings {
   light: Texture
 }
 
-const FILES: Record<Look['place'], string> = { arctic, room }
+const FILES: Record<Look['place'], string> = { arctic, room, bar }
 /** where the brightest light sits in each capture, as a compass turn from its left edge */
-export const BRIGHTEST: Record<Look['place'], number> = { arctic: 0.6, room: 0.63 }
+export const BRIGHTEST: Record<Look['place'], number> = { arctic: 0.6, room: 0.63, bar: 0.59 }
 
 /** lamps make the room very yellow. a camera would correct that, and so do we */
-const BALANCE: Record<Look['place'], [number, number, number]> = { arctic: [1, 1, 1.02], room: [0.77, 0.97, 1.6] }
+const BALANCE: Record<Look['place'], [number, number, number]> = { arctic: [1, 1, 1.02], room: [0.77, 0.97, 1.6], bar: [0.95, 0.92, 1.05] }
 
 const ready = new Map<Look['place'], Promise<Surroundings>>()
 

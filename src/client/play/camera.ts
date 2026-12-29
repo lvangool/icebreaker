@@ -5,7 +5,7 @@ import { Spring } from '../render/spring.ts'
 // the camera floats around the ice. players can turn and zoom it, and it helps by itself: it moves to
 // whoever has the turn, dips to watch the penguin fall, and shivers when the ice takes a hard hit.
 
-export type View = 'menu' | 'play' | 'fall'
+export type View = 'menu' | 'play' | 'fall' | 'replay' | 'replay-fall'
 
 const HOME = { elevation: 0.74, distance: 560 }
 const AT_THE_ICE = new Vector3(0, 96, 0)
@@ -24,6 +24,10 @@ export class CameraRig {
   private aside = 0
   /** lifts the picture, to keep the penguin clear of the box with the result */
   private readonly lift = new Spring(0, 0.6, 1)
+  /** where the hit of a replay lands */
+  private hit = { x: 0, z: 0 }
+  /** the next picture jumps to its new place, like a cut in a film */
+  private cut = false
   private shiver = 0
   private clock = 0
 
@@ -36,6 +40,14 @@ export class CameraRig {
     this.aside = 0
     this.lift.target = 0
     if (view === 'menu') this.recentre()
+  }
+
+  /** from behind the penguin, looking at the hit that will bring it down */
+  filmReplay(hit: { x: number; z: number }): void {
+    this.setView('replay')
+    this.recentre()
+    this.hit = { x: hit.x, z: hit.z }
+    this.cut = true
   }
 
   /** something is about to cover the bottom of the picture */
@@ -83,6 +95,21 @@ export class CameraRig {
       this.elevation.target = 0.26 + own.elevation * 0.5
       this.distance.target = 470 * Math.max(1, 0.75 / this.camera.aspect) * own.zoom
       this.lookAt(watch.x * 0.92, Math.max(26, watch.y * 0.7 + 14), watch.z * 0.92)
+    } else if ((this.view === 'replay' || this.view === 'replay-fall') && watch) {
+      const { hit } = this
+      const narrow = Math.max(1, 0.8 / this.camera.aspect)
+      // a little to one side, so the penguin does not stand in front of the mallet
+      this.azimuth.target = Math.atan2(hit.x, hit.z) + Math.PI + 0.55
+      if (this.view === 'replay') {
+        this.elevation.target = 0.36
+        this.distance.target = 330 * narrow
+        this.lookAt(hit.x * 0.35, 128, hit.z * 0.35)
+      } else {
+        // and then look down after it, through the hole. it may drift off below, but the hole stays in view
+        this.elevation.target = 0.98
+        this.distance.target = 360 * narrow
+        this.lookAt(watch.x * 0.25, 74, watch.z * 0.25)
+      }
     } else {
       this.azimuth.target = this.home + own.azimuth
       this.elevation.target = HOME.elevation + own.elevation
@@ -90,6 +117,10 @@ export class CameraRig {
       this.lookAt(AT_THE_ICE.x, AT_THE_ICE.y, AT_THE_ICE.z)
     }
 
+    if (this.cut) {
+      this.cut = false
+      for (const spring of [this.azimuth, this.elevation, this.distance, target.x, target.y, target.z]) spring.set(spring.target)
+    }
     const [a, e, d] = [this.azimuth.step(dt), this.elevation.step(dt), this.distance.step(dt)]
     this.shiver = Math.max(0, this.shiver - dt * 3.4)
     const s = this.shiver ** 2

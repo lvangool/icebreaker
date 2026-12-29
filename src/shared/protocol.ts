@@ -1,3 +1,4 @@
+import { type DealtCard, isNight, type Night } from './after-dark.ts'
 import { BODY_COUNT } from './layout.ts'
 
 // messages between a player's screen and whoever runs the game: a worker in the same browser when two
@@ -23,6 +24,11 @@ export interface GameState {
   connected: [boolean, boolean]
   /** who has asked to play again */
   ready: [boolean, boolean]
+  /** the 18+ level each player agreed to, and the milder of the two, which is in force */
+  agreed: [Night, Night]
+  night: Night
+  /** the cards still frozen in the ice */
+  cards: DealtCard[]
 }
 
 export type Vector = [number, number, number]
@@ -36,12 +42,15 @@ export type GameEvent =
       type: 'gone'; at: number; block: number
       position: Vector; rotation: Quaternion; velocity: Vector; spin: Vector
     }
+  /** a card fell out of the ice, for the player who knocked it out */
+  | { type: 'card'; at: number; seat: Seat; card: number }
 
 export type ClientMessage =
   | { type: 'aim'; x: number; z: number; raise: number }
   | { type: 'strike'; x: number; z: number; power: number }
   | { type: 'again' }
   | { type: 'name'; name: string }
+  | { type: 'night'; level: Night }
 
 export type ServerMessage =
   | { type: 'welcome'; room: string; seat: Seat | null; token: string }
@@ -89,6 +98,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { type: 'again' }
     case 'name':
       return typeof message.name === 'string' ? { type: 'name', name: message.name } : null
+    case 'night':
+      return isNight(message.level) ? { type: 'night', level: message.level } : null
     default:
       return null
   }

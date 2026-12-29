@@ -7,6 +7,7 @@ by `src/client/sound.ts`.
 | What | Where it is used | Source | Licence |
 |---|---|---|---|
 | Lythwood Room (light capture) | light and background of the room | [Poly Haven](https://polyhaven.com/a/lythwood_room) | CC0 |
+| Warm Bar (light capture) | light and background of the bar | [Poly Haven](https://polyhaven.com/a/warm_bar) | CC0 |
 | Horn-Koppe Snow (light capture) | light and sky of the Arctic | [Poly Haven](https://polyhaven.com/a/horn-koppe_snow) | CC0 |
 | Wood Table Worn (surface scan) | the table | [Poly Haven](https://polyhaven.com/a/wood_table_worn) | CC0 |
 | Snow 02 (surface scan) | snow | [Poly Haven](https://polyhaven.com/a/snow_02) | CC0 |

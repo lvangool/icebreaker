@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { BLOCKS, BODY_COUNT, LARGE, SHEET_Y } from '../src/shared/layout.ts'
-import { Sheet } from '../src/shared/sheet.ts'
+import { Sheet, type SheetTuning } from '../src/shared/sheet.ts'
 import { swingFor } from '../src/shared/swing.ts'
 import { at, settle, small, standing } from './helpers.ts'
 
@@ -136,5 +136,25 @@ describe('the mallet', () => {
     const events = sheet.takeEvents()
     expect(events.map((event) => event.type).sort()).toEqual(['gone', 'hit'])
     expect(events.every((event) => event.block === 0)).toBe(true)
+  })
+})
+
+describe('chance', () => {
+  const steadyHand = { hitSpread: 0, aimSpread: 0 }
+  const sagAfterOneTap = (tuning?: Partial<SheetTuning>): number => {
+    const sheet = new Sheet(5, tuning)
+    hit(sheet, 7, 0)
+    return sag(sheet, 7)
+  }
+
+  test('a hit does not land exactly where and how it was meant to, but close', () => {
+    const steady = sagAfterOneTap(steadyHand)
+    const off = Math.abs(sagAfterOneTap() - steady)
+    expect(off).toBeGreaterThan(0.001)
+    expect(off).toBeLessThan(steady * 0.15)
+  })
+
+  test('it belongs to the sheet, so the same seed still gives the same game', () => {
+    expect(sagAfterOneTap()).toBe(sagAfterOneTap())
   })
 })

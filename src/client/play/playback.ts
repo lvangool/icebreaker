@@ -1,6 +1,7 @@
-import { Quaternion, Vector3 } from 'three'
 import { clamp } from '../../shared/maths.ts'
-import { type GameEvent, type GameState, type Snapshot, unpackSnapshot } from '../../shared/protocol.ts'
+import { type GameEvent, type GameState, unpackSnapshot } from '../../shared/protocol.ts'
+import { Film } from './film.ts'
+import { Recorder } from './replay.ts'
 
 // what arrives from the game is shown a moment later, on one steady clock. that way the picture is smooth
 // even when messages come in bunches, and a hit is seen, heard and felt in the same frame.
@@ -19,17 +20,16 @@ const JUDGED_MESSAGES = 90
 /** before anything is known, expect an ordinary home network */
 const UNKNOWN_LATENESS = 60
 
-export class Playback {
-  /** 1 is normal speed. slow motion sets it lower, and it catches up afterwards */
-  rate = 1
-  now = 0
+export class Playback extends Film {
+  /** what is needed to show the last hit again */
+  readonly recorder = new Recorder()
   private readonly local: boolean
   private readonly queue: Queued[] = []
-  private readonly snapshots: Snapshot[] = []
   private readonly arrivals: Array<{ when: number; lead: number }> = []
   private started = false
 
   constructor(local: boolean) {
+    super()
     this.local = local
   }
 
@@ -39,10 +39,14 @@ export class Playback {
     const last = this.snapshots.at(-1)
     if (last && snapshot.at < last.at) return
     this.snapshots.push(snapshot)
+    this.recorder.addSnapshot(snapshot)
   }
 
   addEvents(events: GameEvent[]): void {
-    for (const event of events) this.queue.push({ at: event.at, event })
+    for (const event of events) {
+      this.queue.push({ at: event.at, event })
+      this.recorder.addEvent(event)
+    }
   }
 
   /** a new state has no time of its own: it belongs with whatever is arriving right now */
@@ -90,29 +94,6 @@ export class Playback {
       if ('event' in due) onEvent(due.event)
       else onState(due.state)
     }
-    while (this.snapshots.length > 2 && this.snapshots[1]!.at <= this.now) this.snapshots.shift()
-  }
-
-  isPresent(block: number): boolean {
-    return this.snapshots[0]?.present[block] === 1
-  }
-
-  /** where a block is right now. false when there is nothing to show yet */
-  read(block: number, position: Vector3, rotation: Quaternion): boolean {
-    const [a, b] = this.snapshots
-    if (!a) return false
-    const p = block * 3
-    const r = block * 4
-    position.fromArray(a.position, p)
-    rotation.fromArray(a.rotation, r)
-    if (b && b.present[block] && b.at > a.at) {
-      const t = Math.min(1, Math.max(0, (this.now - a.at) / (b.at - a.at)))
-      position.lerp(NEXT.fromArray(b.position, p), t)
-      rotation.slerp(TURN.fromArray(b.rotation, r), t)
-    }
-    return true
+    this.dropOldSnapshots()
   }
 }
-
-const NEXT = new Vector3()
-const TURN = new Quaternion()

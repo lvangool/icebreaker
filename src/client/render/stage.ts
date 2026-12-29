@@ -3,6 +3,7 @@ import {
 } from 'three'
 import { FRAME_HEIGHT } from '../../shared/layout.ts'
 import { createArctic } from './arctic.ts'
+import { createBar } from './bar.ts'
 import { Blocks } from './blocks.ts'
 import { createToyFrame } from './frame.ts'
 import { world } from './ice.ts'
@@ -28,7 +29,7 @@ export class Stage {
 
   private readonly pipeline: Pipeline
   private readonly places: Record<Look['place'], Group[]>
-  private arctic: Promise<void> | undefined
+  private readonly built = new Map<Look['place'], Promise<void>>([['room', Promise.resolve()]])
   private scale = 1
 
   constructor(canvas: HTMLCanvasElement, quality: Quality['name']) {
@@ -47,7 +48,7 @@ export class Stage {
     ]
     const frame = createToyFrame(plastic(0x2f9fc9, { roughness: 0.33 }))
     const table = createTable()
-    this.places = { room: [table, frame], arctic: [] }
+    this.places = { room: [table, frame], arctic: [], bar: [] }
     this.scene.add(this.blocks.group, ...this.mallets.map((mallet) => mallet.group), table, frame)
 
     this.sun.layers.enableAll()
@@ -96,14 +97,19 @@ export class Stage {
     Object.assign(this.pipeline.lens, look.lens)
   }
 
-  /** the arctic is only fetched when somebody asks for it */
-  private async build(place: Look['place']): Promise<void> {
-    if (place !== 'arctic' || this.arctic) return this.arctic
-    this.arctic = createArctic().then((scenery) => {
-      this.places.arctic.push(scenery)
-      this.scene.add(scenery)
-    })
-    return this.arctic
+  /** the arctic and the bar are only made when somebody asks for them */
+  private build(place: Look['place']): Promise<void> {
+    let building = this.built.get(place)
+    if (!building) {
+      building = (place === 'arctic' ? createArctic() : Promise.resolve(createBar())).then((scenery) => {
+        this.places[place].push(scenery)
+        this.scene.add(scenery)
+      })
+      this.built.set(place, building)
+      // a failed download may be tried again
+      building.catch(() => this.built.delete(place))
+    }
+    return building
   }
 
   useQuality(name: Quality['name'], scale = 1): void {

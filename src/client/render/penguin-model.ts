@@ -1,5 +1,5 @@
 import {
-  Bone, Color, Group, Mesh, MeshPhysicalMaterial, Skeleton, SkinnedMesh, SphereGeometry,
+  Bone, BoxGeometry, Color, ConeGeometry, Group, Mesh, MeshPhysicalMaterial, Skeleton, SkinnedMesh, SphereGeometry, TorusGeometry,
   Vector3,
 } from 'three'
 import modelUrl from '../assets/penguin.bin?url'
@@ -21,6 +21,8 @@ export interface PenguinModel {
   setEyes(state: { closed: number; x: number; y: number }): void
   setShells(count: number): void
   setWet(amount: number): void
+  /** the bow tie of a long night out */
+  setTie(worn: boolean): void
 }
 
 const MOST_SHELLS = 10
@@ -194,6 +196,8 @@ export async function loadPenguin(): Promise<PenguinModel> {
 
   const eyes = [1, -1].map((side) => createEye(side))
   for (const eye of eyes) bones.head.add(eye.group)
+  const tie = createTie()
+  bones.neck.add(tie)
 
   return {
     group, bones, rest,
@@ -203,7 +207,42 @@ export async function loadPenguin(): Promise<PenguinModel> {
       shell.visible = Math.floor(((n + 1) * wanted) / MOST_SHELLS) > Math.floor((n * wanted) / MOST_SHELLS)
     }),
     setWet: (amount) => (wet.value = amount),
+    setTie: (worn) => (tie.visible = worn),
   }
+}
+
+/** a red bow tie that came loose hours ago: crooked, with one end hanging down */
+function createTie(): Group {
+  const tie = new Group()
+  const satin = new MeshPhysicalMaterial({ color: 0x8c0f22, roughness: 0.42, sheen: 0.6, sheenRoughness: 0.4, sheenColor: new Color(1, 0.4, 0.45) })
+  const add = (mesh: Mesh): Mesh => {
+    mesh.castShadow = mesh.receiveShadow = true
+    tie.add(mesh)
+    return mesh
+  }
+  const band = add(new Mesh(new TorusGeometry(8.6, 0.55, 8, 40), satin))
+  band.rotation.x = Math.PI / 2 + 0.2
+  band.position.set(0, 0.4, 0.3)
+  const bow = new Group()
+  bow.position.set(0.8, -1.4, 9.2)
+  bow.rotation.set(-0.1, 0, -0.24)
+  for (const side of [-1, 1]) {
+    const loop = new Mesh(new ConeGeometry(2.5, 5.4, 14), satin)
+    loop.rotation.z = side * (Math.PI / 2)
+    loop.scale.z = 0.42
+    loop.position.x = side * 2.9
+    loop.castShadow = true
+    bow.add(loop)
+  }
+  const knot = new Mesh(new SphereGeometry(1.25, 16, 12), satin)
+  knot.scale.z = 0.8
+  const end = new Mesh(new BoxGeometry(2, 7.5, 0.35), satin)
+  end.position.set(-1.1, -4, -0.1)
+  end.rotation.z = -0.16
+  bow.add(knot, end)
+  tie.add(bow)
+  tie.visible = false
+  return tie
 }
 
 /** the skin itself for shell 0, and above it thin layers with holes that together look like down */

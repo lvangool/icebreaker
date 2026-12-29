@@ -7,7 +7,7 @@ import { Spring } from './spring.ts'
 // how the penguin behaves. nothing is a recorded animation: every movement is a target that a spring chases,
 // so habits, balance and fright mix freely. it stands on the big block and feels that block move.
 
-export type PenguinSound = 'call' | 'alarm' | 'squeak' | 'flap' | 'shake' | 'step' | 'splash'
+export type PenguinSound = 'call' | 'alarm' | 'squeak' | 'flap' | 'shake' | 'step' | 'splash' | 'mutter'
 
 export interface Footing {
   position: Vector3
@@ -35,6 +35,8 @@ export class Penguin {
   sights: Vector3[] = []
   /** how high the active mallet is raised, 0 to 1 */
   threat = 0
+  /** it had a long night: heavy eyelids, and not quite steady on its feet */
+  hungover = false
 
   mode: Mode = 'standing'
   private clock = Math.random() * 10
@@ -53,6 +55,8 @@ export class Penguin {
   private heading = 0
   private stride = 0
   private nextCry = 0
+  /** seconds it is still talking */
+  private talking = 0
 
   private readonly springs = {
     leanX: new Spring(0, 1.7, 0.24), leanZ: new Spring(0, 1.7, 0.24),
@@ -76,7 +80,7 @@ export class Penguin {
 
   reset(): void {
     this.mode = 'standing'
-    this.modeTime = this.fear = this.panic = this.stride = 0
+    this.modeTime = this.fear = this.panic = this.stride = this.talking = 0
     this.heading = 0
     this.habit = 'none'
     this.nextHabit = 3
@@ -112,6 +116,18 @@ export class Penguin {
     }
   }
 
+  /** move its beak to words that are shown on the screen */
+  talk(seconds: number): void {
+    this.talking = seconds
+    if (this.habit !== 'none') this.stopHabit()
+    this.onSound('mutter', seconds)
+  }
+
+  /** is the ice under it giving way? */
+  get doomed(): boolean {
+    return this.mode === 'standing' && this.panic > 0.6
+  }
+
   /** seconds since it last changed what it was doing */
   get sinceChange(): number {
     return this.modeTime
@@ -138,6 +154,7 @@ export class Penguin {
   update(dt: number, footing: Footing): void {
     this.clock += dt
     this.modeTime += dt
+    this.talking = Math.max(0, this.talking - dt)
     this.footing.position.copy(footing.position)
     this.footing.rotation.copy(footing.rotation)
     if (this.mode === 'standing') this.balance(dt)
@@ -167,6 +184,10 @@ export class Penguin {
     this.lastTilt.set(e.x, 0, e.z)
     springs.leanX.target = -e.x * 0.85
     springs.leanZ.target = -e.z * 0.85
+    if (this.hungover) {
+      springs.leanX.target += Math.sin(this.clock * 0.9) * 0.05
+      springs.leanZ.target += Math.sin(this.clock * 0.63) * 0.075
+    }
 
     const tilt = Math.hypot(e.x, e.z)
     const sunk = FRAME_HEIGHT - this.footing.position.y
@@ -330,6 +351,14 @@ export class Penguin {
       }
     }
 
+    if (this.talking > 0) {
+      // syllables of uneven length, with a nod and a wave of the wing on the loud ones
+      const loud = Math.max(0, Math.sin(clock * 21) * 0.6 + Math.sin(clock * 13.7) * 0.5)
+      beak = Math.max(beak, 0.15 + loud * 0.75)
+      pitch -= loud * 0.13
+      wings += loud * 0.22
+    }
+
     if (flail > 0) {
       const beat = clock * 31
       wings = lerp(wings, 1.25 + Math.sin(beat) * 0.75, flail)
@@ -405,7 +434,7 @@ export class Penguin {
     const shut = this.blink < 1 ? Math.sin(this.blink * Math.PI) : 0
     const hurt = mode === 'dazed' ? 0.75 + 0.25 * Math.sin(clock * 9) : 0
     model.setEyes({
-      closed: Math.max(shut, hurt, 0.12 * (1 - s.wide.value)) - s.wide.value * 0.12,
+      closed: Math.max(shut, hurt, (this.hungover ? 0.42 : 0.12) * (1 - s.wide.value)) - s.wide.value * 0.12,
       x: clamp(yaw - s.yaw.value, -0.5, 0.5), y: clamp(s.pitch.value - pitch, -0.5, 0.5),
     })
     if (mode === 'landed') model.setWet(0)

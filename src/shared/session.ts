@@ -61,6 +61,10 @@ export class Session {
         if (this.shared || (game.state.ready[0] && game.state.ready[1])) this.begin()
         else this.publishState()
         return
+      case 'night':
+        game.agree(this.shared ? [0, 1] : [seat], message.level)
+        this.publishState()
+        return
       case 'name':
         game.state.names[seat] = cleanName(message.name, seat)
         this.publishState()

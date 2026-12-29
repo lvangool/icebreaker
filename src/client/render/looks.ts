@@ -3,14 +3,16 @@ import type { Substance } from './blocks.ts'
 import type { IceLook } from './ice.ts'
 import type { LensSettings } from './pipeline.ts'
 
-export type LookId = 'ice' | 'plastic' | 'arctic'
+export type LookId = 'ice' | 'plastic' | 'arctic' | 'bar'
 
 export interface Look {
   id: LookId
   name: string
   blocks: Substance
   ice: IceLook
-  place: 'room' | 'arctic'
+  place: 'room' | 'arctic' | 'bar'
+  /** only for those who said they are 18 or older */
+  adult?: true
   sun: { direction: Vector3; color: Color; strength: number; softness: number }
   /** turns the captured surroundings so its brightest side matches the sun */
   surroundings: { turn: number; light: number; backdrop: number; blur: number }
@@ -26,6 +28,8 @@ const from = (azimuth: number, elevation: number): Vector3 => {
 /** light from the left and a little behind: it shines through the ice and rakes across every edge */
 const ROOM_SUN = from(-118, 42)
 const ARCTIC_SUN = from(-122, 30)
+/** a lamp over the counter */
+const BAR_LAMP = from(-112, 56)
 
 const room = {
   place: 'room',
@@ -52,5 +56,14 @@ export const LOOKS: Record<LookId, Look> = {
     surroundings: { turn: 0, light: 1.05, backdrop: 1, blur: 0.02 },
     ground: new Color(0.008, 0.022, 0.03),
     lens: { exposure: 1.62, bloom: 0.06, blur: 0.5, occlusion: 0.75, contrast: 1.2, saturation: 1.22 },
+  },
+  bar: {
+    id: 'bar', name: 'Bar', blocks: 'ice', place: 'bar', adult: true,
+    // the clear ice of a good drink, with a little whisky in it
+    ice: { absorb: new Vector3(0.0016, 0.0042, 0.0098), cloud: 0.15, frost: 0.08, cracks: 0.7 },
+    sun: { direction: BAR_LAMP, color: new Color(1, 0.76, 0.5), strength: 2.6, softness: 6 },
+    surroundings: { turn: 0, light: 0.8, backdrop: 0.36, blur: 0.1 },
+    ground: new Color(0.03, 0.012, 0.006),
+    lens: { exposure: 1.35, bloom: 0.1, blur: 1.1, occlusion: 0.9, contrast: 1.3, saturation: 1.18 },
   },
 }

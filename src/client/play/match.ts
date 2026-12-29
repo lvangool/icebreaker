@@ -1,9 +1,10 @@
 import { blockAt, BLOCKS, LARGE, PITCH } from '../../shared/layout.ts'
 import { keepOn } from '../../shared/game.ts'
-import type { ClientMessage, GameState, Refusal, Seat, ServerMessage } from '../../shared/protocol.ts'
+import type { ClientMessage, GameEvent, GameState, Refusal, Seat, ServerMessage } from '../../shared/protocol.ts'
 import { type Link, type LinkStatus, LocalLink, RemoteLink } from './link.ts'
 import type { Input } from './input.ts'
 import { Playback } from './playback.ts'
+import type { Replay } from './replay.ts'
 import { SEAT_COLOR, type Theatre } from './theatre.ts'
 
 // one game as this screen sees it: who may move, where the mallets point, and what gets sent.
@@ -13,6 +14,7 @@ export interface MatchEvents {
   welcome(room: string, seat: Seat | null): void
   refused(reason: Refusal): void
   status(status: LinkStatus): void
+  card(seat: Seat, card: number): void
 }
 
 const AIM_GAP_MS = 45
@@ -29,6 +31,7 @@ export class Match {
   private readonly events: MatchEvents
   private readonly playback: Playback
   private readonly link: Link
+  private replay: { film: Replay; done: () => void } | null = null
   private aimed: { x: number; z: number } | null = null
   private pointing = false
   private remoteAim: { x: number; z: number; raise: number } | null = null
@@ -51,6 +54,7 @@ export class Match {
 
   close(): void {
     this.link.close()
+    this.replay = null
     this.input.mayStrike = false
     this.theatre.playback = null
     for (const hand of this.theatre.hands) hand.aim = null
@@ -79,9 +83,44 @@ export class Match {
     this.link.send({ type: 'strike', x: at.x, z: at.z, power })
   }
 
+  /** show the last hit again, if all of it was seen. returns where that hit was, or null */
+  startReplay(done: () => void): { x: number; z: number } | null {
+    const film = this.playback.recorder.replay()
+    if (!film || !this.theatre.rewind()) return null
+    this.replay = { film, done }
+    this.theatre.playback = film
+    return film.swing
+  }
+
+  /** go straight to the end of a replay */
+  skipReplay(): void {
+    if (!this.replay) return
+    const { film, done } = this.replay
+    film.finish((event) => this.theatre.onEvent(event))
+    this.replay = null
+    this.theatre.playback = this.playback
+    done()
+  }
+
+  /** the live game waits meanwhile: whatever arrives is shown afterwards */
+  private stepReplay({ film }: { film: Replay }, dt: number): void {
+    film.advance(dt * 1000, (event) => this.theatre.onEvent(event))
+    this.input.mayStrike = false
+    const { swing, now } = film
+    for (const hand of this.theatre.hands) {
+      hand.aim = hand.seat === swing.seat && now < swing.at ? { x: swing.x, z: swing.z, raise: swing.power } : null
+    }
+    this.theatre.marker.update(dt, false)
+    if (film.over) this.skipReplay()
+  }
+
   /** `dt` in real seconds */
   update(dt: number): void {
-    this.playback.advance(dt * 1000, (event) => this.theatre.onEvent(event), (state) => this.show(state))
+    if (this.replay) {
+      this.stepReplay(this.replay, dt)
+      return
+    }
+    this.playback.advance(dt * 1000, (event) => this.happen(event), (state) => this.show(state))
     const acting = this.acting
     this.input.mayStrike = acting !== null
     for (const hand of this.theatre.hands) {
@@ -110,6 +149,11 @@ export class Match {
       case 'refused':
         this.events.refused(message.reason)
     }
+  }
+
+  private happen(event: GameEvent): void {
+    this.theatre.onEvent(event)
+    if (event.type === 'card') this.events.card(event.seat, event.card)
   }
 
   private show(state: GameState): void {

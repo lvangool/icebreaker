@@ -1,4 +1,5 @@
 import qrcode from 'qrcode-generator'
+import { type Card, type CardKind, type Night } from '../shared/after-dark.ts'
 import { DEFAULT_NAMES, type GameState, NAME_LENGTH, other, ROOM_CODE, type Seat } from '../shared/protocol.ts'
 import type { LookId } from './render/looks.ts'
 
@@ -12,6 +13,8 @@ export interface UiEvents {
   look(id: LookId): void
   mute(muted: boolean): void
   rename(names: Array<[Seat, string]>): void
+  /** the 18+ button */
+  night(): void
 }
 
 const find = <T extends Element>(selector: string): T => {
@@ -20,7 +23,9 @@ const find = <T extends Element>(selector: string): T => {
   return element
 }
 
-type Topic = 'rules' | 'invite' | 'over' | 'names' | 'trouble'
+type Topic = 'rules' | 'invite' | 'over' | 'names' | 'trouble' | 'age' | 'night' | 'card'
+
+const CARD_TITLE: Record<CardKind, string> = { drink: 'Drink', dare: 'Dare', confess: 'Confess' }
 
 export class Ui {
   private readonly events: UiEvents
@@ -28,6 +33,10 @@ export class Ui {
   private readonly inner = find<HTMLElement>('#sheet .inner')
   private topic: Topic | null = null
   private names = DEFAULT_NAMES
+  private readonly bubble = find<HTMLElement>('#bubble')
+  private bubbleTimer = 0
+  /** what to show once the open box is closed */
+  private next: (() => void) | null = null
   private noticeTimer = 0
   private muted = false
   private seat: Seat | null = null
@@ -45,6 +54,7 @@ export class Ui {
     })
     find('#help').addEventListener('click', () => this.showRules())
     find('#leave').addEventListener('click', () => events.leave())
+    find('#night').addEventListener('click', () => events.night())
     find('#mute').addEventListener('click', () => this.setMuted(!this.muted, true))
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-look]')) {
       button.addEventListener('click', () => events.look(button.dataset.look as LookId))
@@ -57,7 +67,14 @@ export class Ui {
     document.addEventListener('click', (event) => {
       if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>('button')?.blur()
     }, true)
-    this.dialog.addEventListener('close', () => (this.topic = null))
+    this.dialog.addEventListener('close', () => {
+      // the browser reports this a moment later, when another box may already be open
+      if (this.dialog.open) return
+      this.topic = null
+      const { next } = this
+      this.next = null
+      next?.()
+    })
     this.dialog.addEventListener('click', (event) => {
       // a click outside the box lands on the dialog itself
       if (event.target === this.dialog && this.topic !== 'invite' && this.topic !== 'trouble') this.dialog.close()
@@ -117,6 +134,12 @@ export class Ui {
       button.title = 'Change names'
     }
     find('#status').textContent = this.describe(state)
+  }
+
+  /** the line at the top while the fall is shown again */
+  announceReplay(playing: boolean): void {
+    this.hush()
+    find('#status').textContent = playing ? 'Replay. Tap to skip' : ''
   }
 
   private nameOf(state: GameState, seat: Seat): string {
@@ -191,6 +214,83 @@ export class Ui {
       </div>`, { again: () => this.events.again(), leave: () => this.events.leave() })
   }
 
+  // --- the 18+ part
+
+  /** `night` is what the game is having, and `wanted` what this screen asked for */
+  setNight(adult: boolean, night: Night, wanted: Night): void {
+    const button = find<HTMLButtonElement>('#night')
+    button.setAttribute('aria-pressed', String(night !== 'off'))
+    button.classList.toggle('waiting', night === 'off' && wanted !== 'off')
+    find<HTMLElement>('[data-look="bar"]').hidden = !adult
+    if (night === 'off') this.hush()
+  }
+
+  showAgeCheck(confirmed: () => void): void {
+    this.open('age', 'Adults only', `
+      <p>After dark, the penguin swears like a sailor and there are cards frozen in the ice, with drinks, dares and confessions. Some are about sex. It is all words, no pictures.</p>
+      <p>Only go on if everyone at this screen is 18 or older.</p>
+      <div class="actions">
+        <button type="button" class="main" data-do="confirm">We are all 18 or older</button>
+        <button type="button" class="plain" data-do="close">Go back</button>
+      </div>`, { confirm: confirmed })
+  }
+
+  showNight(wanted: Night, choose: (night: Night) => void): void {
+    const option = (night: Night, title: string, text: string): string =>
+      `<button type="button" class="main" data-do="${night}" aria-pressed="${night === wanted}">${title}<small>${text}</small></button>`
+    const pick = (night: Night) => (): void => {
+      this.dialog.close()
+      choose(night)
+    }
+    this.open('night', 'After dark', `
+      <div class="actions">
+        ${option('rowdy', 'Rowdy', 'A foul-mouthed penguin, drinks and dares')}
+        ${option('spicy', 'Spicy', 'All of that, and a much dirtier mind')}
+        ${option('off', 'Off', 'A penguin with manners')}
+      </div>
+      <p>You may skip any card, and water counts as a drink. On two devices it starts when you have both said yes, at the milder of your two choices.</p>
+      <p>There is also a new look, Bar.</p>`, { rowdy: pick('rowdy'), spicy: pick('spicy'), off: pick('off') })
+  }
+
+  showCard(card: Card, seat: Seat): void {
+    const mine = this.shared || seat === this.seat
+    const who = this.shared || !mine ? this.names[seat] : 'You'
+    this.open('card', CARD_TITLE[card.kind], `
+      <p class="who">${escape(who)} knocked this out of the ice</p>
+      <p class="card-text">${escape(card.text)}</p>
+      <div class="actions">
+        <button type="button" class="main" data-do="close">${mine ? 'Done' : 'Go on'}</button>
+        ${mine ? '<button type="button" class="plain" data-do="close">Skip it</button>' : ''}
+      </div>`)
+    this.dialog.dataset.kind = card.kind
+  }
+
+  /** words over the penguin's head */
+  speak(text: string, seconds: number): void {
+    clearTimeout(this.bubbleTimer)
+    this.bubble.textContent = text
+    this.bubble.hidden = false
+    this.bubbleTimer = window.setTimeout(() => this.hush(), seconds * 1000 + 900)
+  }
+
+  private hush(): void {
+    this.bubble.hidden = true
+  }
+
+  /** keep the words over a point on the screen, and all of them in view */
+  placeBubble(x: number, y: number): void {
+    if (this.bubble.hidden) return
+    const { offsetWidth: width, offsetHeight: height } = this.bubble
+    const above = y - height - 14
+    // on a low screen there is no room over its head, so the words go beside it
+    const beside = above < 58
+    this.bubble.classList.toggle('beside', beside)
+    const left = Math.max(12, Math.min(innerWidth - width - 12, beside ? x + 38 : x - width / 2))
+    const top = beside ? Math.max(58, y) : above
+    this.bubble.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`
+    this.bubble.style.setProperty('--tail', `${Math.max(18, Math.min(width - 18, x - left)).toFixed(1)}px`)
+  }
+
   showTrouble(title: string, text: string): void {
     this.open('trouble', title, `<p>${escape(text)}</p><div class="actions"><button type="button" class="main" data-do="leave">Back to the start</button></div>`, {
       leave: () => this.events.leave(),
@@ -219,7 +319,8 @@ export class Ui {
     this.inner.innerHTML = `<h2 id="sheet-title" tabindex="-1">${escape(title)}</h2>${body}`
     this.inner.onclick = (event) => {
       const wanted = (event.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do
-      if (wanted === 'close') this.close()
+      // not this.close(): whatever waits behind this box should still show
+      if (wanted === 'close') this.dialog.close()
       else if (wanted) actions[wanted]?.()
     }
     if (!this.dialog.open) this.dialog.showModal()
@@ -227,8 +328,15 @@ export class Ui {
     this.inner.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true })
   }
 
+  /** show a box now, or as soon as the one that is open has been closed */
+  whenClear(show: () => void): void {
+    if (this.dialog.open) this.next = show
+    else show()
+  }
+
+  /** close whatever is open, and forget what was waiting behind it */
   close(): void {
-    this.topic = null
+    this.topic = this.next = null
     if (this.dialog.open) this.dialog.close()
   }
 

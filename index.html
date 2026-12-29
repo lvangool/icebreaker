@@ -23,8 +23,10 @@
         <button type="button" role="radio" data-look="ice">Real ice</button>
         <button type="button" role="radio" data-look="plastic">Plastic</button>
         <button type="button" role="radio" data-look="arctic">Arctic</button>
+        <button type="button" role="radio" data-look="bar" hidden>Bar</button>
       </div>
       <div class="small">
+        <button type="button" id="night" aria-pressed="false">18+</button>
         <button type="button" id="mute" aria-pressed="false">Sound on</button>
         <button type="button" id="help">Rules</button>
         <button type="button" id="leave">Leave</button>
@@ -49,6 +51,7 @@
       <div class="inner"></div>
     </dialog>
 
+    <p id="bubble" aria-live="polite" hidden></p>
     <p id="notice" role="alert" hidden></p>
     <div id="loading"><span>Freezing the water</span></div>
     <noscript>Icebreaker needs JavaScript.</noscript>

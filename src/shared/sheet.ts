@@ -1,7 +1,7 @@
 import {
   blockAt, BLOCKS, BLOCK_HEIGHT, BODY_COUNT, FRAME_HEIGHT, HALF_OPENING, LARGE, PITCH, SHEET_Y,
 } from './layout.ts'
-import { around, createRandom } from './random.ts'
+import { around, createRandom, type Random } from './random.ts'
 
 // the wedged sheet of ice: rigid blocks that touch through small contacts, which remember how far they
 // were stretched. nothing here is scripted: blocks sink, tilt and fall because of the forces. see docs/ARCHITECTURE.md
@@ -21,6 +21,9 @@ export interface SheetTuning {
   slidingFriction: number
   /** spread between blocks: some always sit looser than others */
   frictionSpread: number
+  /** no two hits are quite the same: how far the speed varies, and the aim in mm */
+  hitSpread: number
+  aimSpread: number
   fingerSpread: number
   gravity: number
 }
@@ -35,6 +38,8 @@ export const DEFAULT_TUNING: SheetTuning = {
   staticFriction: 0.42,
   slidingFriction: 0.33,
   frictionSpread: 0.16,
+  hitSpread: 0.15,
+  aimSpread: 0.8,
   fingerSpread: 0.22,
   gravity: 9.81e-3,
 }
@@ -136,9 +141,14 @@ export class Sheet {
   private readonly peak = new Float64Array(BODY_COUNT)
   private readonly middle = new Float64Array(BODY_COUNT * 3)
 
+  /** the unsteady hand of whoever swings */
+  private readonly luck: Random
+
   constructor(seed = 1, tuning: Partial<SheetTuning> = {}) {
     this.tuning = { ...DEFAULT_TUNING, ...tuning }
     const random = createRandom(seed)
+    // its own stream, so a seed still builds exactly the same sheet
+    this.luck = createRandom(seed ^ 0x5eed)
     const local: number[] = []
 
     for (const block of BLOCKS) {
@@ -252,8 +262,12 @@ export class Sheet {
     this.restSince = this.time
   }
 
-  /** bring the mallet down on a point. speed is in m/s, which equals mm per ms */
-  hit(x: number, z: number, speed: number, height: number): void {
+  /** bring the mallet down near a point. `wanted` is in m/s, which equals mm per ms; an unsteady hand varies both */
+  hit(aimX: number, aimZ: number, wanted: number, height: number): void {
+    const { aimSpread, hitSpread } = this.tuning
+    const x = aimX + (this.luck() * 2 - 1) * aimSpread
+    const z = aimZ + (this.luck() * 2 - 1) * aimSpread
+    const speed = wanted * around(this.luck, hitSpread)
     const top = this.surfaceAt(x, z)
     // a tap stops just under the surface. a full swing, near 5 m/s, follows through until the block is out
     const eager = Math.min(1, speed / 5)
