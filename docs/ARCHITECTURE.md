@@ -32,8 +32,11 @@ paper model from the research (`src/shared/support.ts`, which only the tests use
 The real weight, friction and squeeze of the toy are not published, so `DEFAULT_TUNING` is chosen to make
 play feel right (several taps per block, about ten safe turns) and is not a measurement.
 
-The turn passes only when the sheet has come to rest (or after six seconds), so a penguin that falls a moment later still counts
-for the player whose hit caused it.
+The turn passes only when the sheet has come to rest, so a penguin that falls a moment later still counts
+for the player whose hit caused it. At rest means that no block has gone further than 0.1 mm in 200 ms. Speed
+is no measure: a wedged block can tremble in its place at 100 mm/s and get nowhere. A few times in a hundred
+turns a block keeps sliding slowly, so the wait ends after two seconds in any case. In 206 falls measured
+after the chosen block was out, the last came 0.3 seconds later.
 
 ## What only the page knows
 

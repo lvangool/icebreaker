@@ -28,6 +28,24 @@ describe('turns', () => {
     expect(game.state).toMatchObject({ turn: 1, committed: -1, cleared: [1, 0] })
   })
 
+  test('ice that never comes to rest holds the turn for two seconds at most, and the page hears of the wait', () => {
+    const restless = (duration: number): void => {
+      for (let t = 0; t < duration; t += 16) {
+        game.sheet.wake()
+        game.advance(16)
+      }
+    }
+    game.strike(0, BLOCKS[0]!.x, BLOCKS[0]!.z, 1)
+    for (let t = 0; t < 1000 && game.sheet.present[0]; t += 16) game.advance(16)
+    expect(game.sheet.present[0]).toBe(0)
+    restless(300)
+    expect(game.state).toMatchObject({ turn: 0, committed: 0, settling: false })
+    restless(700)
+    expect(game.state).toMatchObject({ turn: 0, committed: 0, settling: true })
+    restless(1100)
+    expect(game.state).toMatchObject({ turn: 1, committed: -1, settling: false })
+  })
+
   test('only the player whose turn it is can strike', () => {
     expect(strike(1, 0)).toBe(false)
     expect(game.sheet.present[0]).toBe(1)

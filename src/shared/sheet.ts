@@ -55,8 +55,10 @@ const MALLET_DAMPING = 9
 const GONE_DROP = BLOCK_HEIGHT + 2.5
 /** cosine of the tilt at which the penguin can no longer stand on the large block */
 const PENGUIN_SLIPS_AT = Math.cos((42 * Math.PI) / 180)
-const REST_SPEED = 1.5e-3
-const REST_TIME = 120
+/** the ice rests once no block has gone further than this, in mm, for REST_TIME ms.
+ * speed cannot tell: a wedged block may tremble in its place, fast but going nowhere */
+const REST_DRIFT = 0.1
+const REST_TIME = 200
 const PAIR_REFRESH_STEPS = 16
 /** a contact that was not felt for this many steps has let go, and starts unstretched */
 const MEMORY_STEPS = 2
@@ -135,6 +137,9 @@ export class Sheet {
   private pairCount = 0
   private stepCount = 0
   private restSince = 0
+  /** where every block was at `restSince` */
+  private readonly restPosition = new Float64Array(BODY_COUNT * 3)
+  private readonly restRotation = new Float64Array(BODY_COUNT * 4)
   private strike: Strike | null = null
   private frictionScale = 1
   private events: SheetEvent[] = []
@@ -218,7 +223,7 @@ export class Sheet {
     for (let n = 0; n < 4000 && !this.asleep; n++) this.step()
     this.events = []
     this.time = 0
-    this.restSince = 0
+    this.restartRest()
     this.asleep = true
   }
 
@@ -250,6 +255,7 @@ export class Sheet {
     return [
       this.position, this.rotation, this.velocity, this.spin, this.present,
       this.slotOther, this.slotSeen, this.slotStretch, this.wallSeen, this.wallStretch,
+      this.restPosition, this.restRotation,
     ]
   }
 
@@ -259,7 +265,14 @@ export class Sheet {
 
   wake(): void {
     this.asleep = false
+    this.restartRest()
+  }
+
+  /** measure from here again: something moved, or is about to */
+  private restartRest(): void {
     this.restSince = this.time
+    this.restPosition.set(this.position)
+    this.restRotation.set(this.rotation)
   }
 
   /** bring the mallet down near a point. `wanted` is in m/s, which equals mm per ms; an unsteady hand varies both */
@@ -363,6 +376,23 @@ export class Sheet {
     this.pressWalls()
     if (this.strike) this.moveMallet(this.strike)
     this.integrate()
+
+    if (this.strike || this.hasDrifted()) this.restartRest()
+    else if (this.time - this.restSince > REST_TIME) this.asleep = true
+  }
+
+  private hasDrifted(): boolean {
+    const { position: pos, rotation: q, restPosition: pos0, restRotation: q0 } = this
+    for (let i = 0; i < BODY_COUNT; i++) {
+      if (!this.present[i]) continue
+      const o = i * 3, r = i * 4
+      const dx = pos[o]! - pos0[o]!, dy = pos[o + 1]! - pos0[o + 1]!, dz = pos[o + 2]! - pos0[o + 2]!
+      const qx = q[r]! - q0[r]!, qy = q[r + 1]! - q0[r + 1]!, qz = q[r + 2]! - q0[r + 2]!, qw = q[r + 3]! - q0[r + 3]!
+      // a small turn is twice the change of the quaternion, and moves a side face by that times half the width
+      const turned = 2 * Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) * this.half[o]!
+      if (Math.sqrt(dx * dx + dy * dy + dz * dz) + turned > REST_DRIFT) return true
+    }
+    return false
   }
 
   private refreshPairs(): void {
@@ -664,7 +694,6 @@ export class Sheet {
 
   private integrate(): void {
     const { position: pos, rotation: q, velocity: v, spin: w, force, torque, matrix: m } = this
-    let fastest = 0
     for (let i = 0; i < BODY_COUNT; i++) {
       if (!this.present[i]) continue
       const o = i * 3, mo = i * 9
@@ -695,19 +724,12 @@ export class Sheet {
       const size = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz + nw * nw)
       q[r] = nx * size; q[r + 1] = ny * size; q[r + 2] = nz * size; q[r + 3] = nw * size
 
-      const moving = Math.abs(v[o]!) + Math.abs(v[o + 1]!) + Math.abs(v[o + 2]!)
-        + (Math.abs(w[o]!) + Math.abs(w[o + 1]!) + Math.abs(w[o + 2]!)) * PITCH * 0.5
-      if (moving > fastest) fastest = moving
-
       if (this.hasFallen(i)) {
         this.present[i] = 0
         this.forgetPairs()
         this.events.push({ type: 'gone', block: i })
       }
     }
-
-    if (fastest > REST_SPEED || this.strike) this.restSince = this.time
-    else if (this.time - this.restSince > REST_TIME) this.asleep = true
   }
 
   private hasFallen(i: number): boolean {

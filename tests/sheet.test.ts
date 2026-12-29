@@ -87,6 +87,47 @@ describe('taking blocks out', () => {
   })
 })
 
+describe('coming to rest', () => {
+  const takeOut = (seed: number, blocks: number[]): Sheet => {
+    const sheet = new Sheet(seed)
+    for (const block of blocks) {
+      settle(sheet)
+      sheet.remove(block)
+    }
+    return sheet
+  }
+
+  // in these sheets a wedged block keeps trembling, fast but by less than the width of a hair
+  test.each([
+    [4942, [3, 10, 16, 18, 21, 8, 26]],
+    [2720, [23, 29, 19, 14, 17, 11, 2, 4]],
+    [4230, [24, 27, 0, 11, 18, 22, 16, 23]],
+    [3118, [1, 26, 10, 31, 14, 18, 8, 23]],
+    [4958, [8, 24, 12, 17, 5, 22, 10, 31, 27]],
+    [544, [14, 18, 13, 28, 16, 15, 20, 8, 2]],
+  ])('seed %i rests although a block trembles in its place', (seed, blocks) => {
+    expect(settle(takeOut(seed, blocks))).toBe(true)
+  })
+
+  test.each([
+    [1383, [4, 14, 16, 25, 24, 23, 21, 13, 10, 26, 8]],
+    [2579, [7, 12, 3, 28, 21, 11, 14, 26, 17]],
+    [3057, [19, 30, 22, 21, 2, 11, 13, 28, 29]],
+  ])('seed %i does not rest while a block still creeps', (seed, blocks) => {
+    const sheet = takeOut(seed, blocks)
+    const past: Float64Array[] = []
+    for (let t = 0; t < 8000 && !sheet.asleep; t += 10) {
+      past.push(Float64Array.from(sheet.position))
+      sheet.advance(10)
+    }
+    expect(sheet.asleep).toBe(true)
+    // 150 ms back, so within the 200 ms that the sheet watches before it rests
+    const earlier = past.at(-15)!
+    const crept = sheet.position.map((value, n) => (sheet.present[Math.floor(n / 3)] ? Math.abs(value - earlier[n]!) : 0))
+    expect(Math.max(...crept)).toBeLessThan(0.1)
+  })
+})
+
 describe('the mallet', () => {
   test('gentle taps sink a block bit by bit, and it takes several', () => {
     const sheet = new Sheet(31)

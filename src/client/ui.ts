@@ -158,6 +158,7 @@ export class Ui {
     const away = !this.shared && !state.connected[other(this.seat ?? 0)]
     if (away) return `${state.names[other(this.seat ?? 0)]} lost the connection. Their seat is kept.`
     const name = state.names[state.turn]
+    if (state.settling) return 'It fell. Waiting for the ice to settle'
     if (state.committed >= 0) return mine ? 'Keep hitting until it falls' : `${name} keeps hitting until it falls`
     return mine ? 'Your turn. Choose a block' : this.shared ? `${name}, choose a block` : `${name} is choosing a block`
   }

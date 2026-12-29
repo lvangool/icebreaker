@@ -14,6 +14,8 @@ export interface GameState {
   turn: Seat
   /** the block this turn is tied to, or -1 while the player is still choosing */
   committed: number
+  /** that block is out, but the ice takes its time to come to rest before the turn can pass */
+  settling: boolean
   loser: Seat | null
   /** counts up with every rebuilt sheet */
   round: number

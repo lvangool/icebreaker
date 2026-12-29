@@ -10,8 +10,10 @@ import { swingFor } from './swing.ts'
 
 /** the mallet has to come back up before it can fall again */
 const SWING_GAP = 110
-/** pass the turn anyway if the ice somehow never comes to rest */
-const LONGEST_SETTLE = 6000
+/** pass the turn anyway if a block keeps sliding. whatever a hit brings down falls within a third of a second */
+const LONGEST_SETTLE = 2000
+/** most turns pass sooner than this, and a message about the wait would only flash by */
+const SETTLE_NOTICE = 500
 /** the centre of the mallet stays this far inside the block a turn is tied to */
 const AIM_MARGIN = 2
 /** strength reported for the lightest tap, on a scale to 1 */
@@ -22,6 +24,7 @@ export class Game {
     phase: 'waiting',
     turn: 0,
     committed: -1,
+    settling: false,
     loser: null,
     round: 0,
     wins: [0, 0],
@@ -63,6 +66,7 @@ export class Game {
     state.turn = first ?? state.loser ?? 0
     state.phase = 'playing'
     state.committed = -1
+    state.settling = false
     this.cardPlayed = false
     state.loser = null
     state.round++
@@ -184,13 +188,17 @@ export class Game {
       state.phase = 'over'
       state.loser = state.turn
       state.committed = -1
+      state.settling = false
       state.wins[other(state.turn)]++
       return
     }
     if (state.committed < 0 || sheet.present[state.committed]) return
     this.landedAt ??= this.clock
-    if (sheet.asleep || this.clock - this.landedAt > LONGEST_SETTLE) {
+    const waited = this.clock - this.landedAt
+    state.settling = waited > SETTLE_NOTICE
+    if (sheet.asleep || waited > LONGEST_SETTLE) {
       state.committed = -1
+      state.settling = false
       state.turn = other(state.turn)
       this.landedAt = null
       this.cardPlayed = false
