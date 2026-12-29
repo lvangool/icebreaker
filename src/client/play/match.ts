@@ -33,7 +33,6 @@ export class Match {
   private readonly link: Link
   private replay: { film: Replay; done: () => void } | null = null
   private aimed: { x: number; z: number } | null = null
-  private pointing = false
   private remoteAim: { x: number; z: number; raise: number } | null = null
   private lastSent = { when: 0, text: '' }
 
@@ -72,7 +71,6 @@ export class Match {
   }
 
   aim(at: { x: number; z: number } | null): void {
-    this.pointing = at !== null
     if (at) this.aimed = { ...at }
   }
 
@@ -182,13 +180,12 @@ export class Match {
     const { marker, hands } = this.theatre
     const turn = this.state?.turn ?? 0
     const aim = acting !== null ? hands[acting].aim : this.remoteAim
-    const committed = this.state?.committed ?? -1
-    const wanted = this.state?.phase === 'playing' && aim !== null && (this.pointing || committed >= 0 || acting === null)
-    const block = wanted ? this.target(aim) : -1
+    // only while the mallet is going up. the rest of the time the mallet itself shows where it is
+    const block = this.state?.phase === 'playing' && aim !== null && aim.raise > 0 ? this.target(aim) : -1
     if (block >= 0 && aim) {
       const spot = keepOn(block, aim.x, aim.z)
       const place = this.theatre.blockPlace(block)
-      marker.show(SEAT_COLOR[turn], place, spot.x - BLOCKS[block]!.x, spot.z - BLOCKS[block]!.z, aim.raise, committed >= 0)
+      marker.show(SEAT_COLOR[turn], place, spot.x - BLOCKS[block]!.x, spot.z - BLOCKS[block]!.z, aim.raise)
     }
     marker.update(dt, block >= 0)
   }
