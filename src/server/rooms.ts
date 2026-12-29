@@ -73,6 +73,11 @@ export class Room {
     if (this.emptySince === null) this.session.tick(now)
   }
 
+  /** when the last person left, or null while somebody is here */
+  get leftAt(): number | null {
+    return this.emptySince
+  }
+
   expired(now: number): boolean {
     return (this.emptySince !== null && now - this.emptySince > EMPTY_ROOM_MS) || now - this.lastActive > IDLE_ROOM_MS
   }
@@ -156,9 +161,10 @@ export class Lobby {
     return this.rooms.size
   }
 
-  /** a new room, or null when the server is full */
+  /** a new room, or null when the server is full of games that somebody is in */
   open(now: number): Room | null {
     this.sweep(now)
+    if (this.rooms.size >= this.limit) this.dropLongestLeft()
     if (this.rooms.size >= this.limit) return null
     let code: string
     do {
@@ -167,6 +173,17 @@ export class Lobby {
     const room = new Room(code, now)
     this.rooms.set(code, room)
     return room
+  }
+
+  /** an empty room is only kept for players who may come back. a new game needs the place more */
+  private dropLongestLeft(): void {
+    let longest: Room | null = null
+    for (const room of this.rooms.values()) {
+      if (room.leftAt !== null && room.leftAt < (longest?.leftAt ?? Infinity)) longest = room
+    }
+    if (!longest) return
+    longest.close()
+    this.rooms.delete(longest.code)
   }
 
   find(code: string): Room | undefined {

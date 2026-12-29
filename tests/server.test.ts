@@ -114,6 +114,33 @@ describe('rooms', () => {
     expect(watcher.state).toMatchObject({ committed: -1, names: ['Ada', 'Purple'] })
   })
 
+  test('a full server clears the game that was left the longest ago, and never one with somebody in it', async () => {
+    const rooms: Client[] = []
+    for (let n = 0; n < 2; n++) {
+      const host = new Client('')
+      await until(() => host.welcome)
+      rooms.push(host)
+    }
+    // the second one is left first, so this is not simply about which room is older
+    const [leftLater, leftFirst] = rooms as [Client, Client]
+    for (const host of [leftFirst, leftLater]) {
+      host.socket.close()
+      await until(() => host.closed !== null)
+    }
+
+    const next = new Client('')
+    await until(() => next.welcome)
+    const gone = new Client(`?room=${leftFirst.welcome!.room}`)
+    await until(() => gone.closed !== null)
+    expect(gone.messages).toEqual([{ type: 'refused', reason: 'no-room' }])
+    const back = new Client(`?room=${leftLater.welcome!.room}`)
+    await until(() => back.welcome)
+
+    const extra = new Client('')
+    await until(() => extra.closed !== null)
+    expect(extra.messages).toEqual([{ type: 'refused', reason: 'busy' }])
+  })
+
   test('a wrong code and a full server are refused with a reason', async () => {
     const lost = new Client('?room=ZZZZ')
     await until(() => lost.closed)
